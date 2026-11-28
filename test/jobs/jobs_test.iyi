@@ -1,10 +1,15 @@
-module test/app/jobs/jobs_test
+module test/jobs/jobs_test
 
 import std/text
 import std/time::{Time}
 import db/db/errors::{DBError}
 import datasource::{database, postgres?}
-import model::*
+import model/errors::*
+import model/transactions::*
+import model/querying::*
+import model/validations::*
+import model/record::*
+import model/associations::*
 import jobs::*
 import cmd/kurt/generators::{jobs_table_sql}
 

@@ -1,0 +1,105 @@
+# Errors a model answers, and the `@[Table]` annotation. None of them knows
+# about HTTP: the controller layer turns them into responses, in one place
+# (controllers/error_pages.iyi).
+module model/errors
+
+import std/text
+
+# A query ran and found no row: `find`, `first`, a `belongs_to` link.
+pub class NotFound
+  getter message : String
+  getter model : String
+
+  def initialize(@model : String, @message : String = "")
+    @message = @model + " not found" if @message.empty?
+  end
+end
+
+impl Error for NotFound
+  def message : String
+    @message
+  end
+end
+
+# The messages validation collected, field by field.
+pub class Errors
+  @messages : Hash(String, Array(String))
+
+  def initialize
+    @messages = {} of String => Array(String)
+  end
+
+  # The same message twice on one field is kept once: a blank `user_id`
+  # that did not convert and failed `presence` is one problem.
+  def add(field : String, message : String) : Nil
+    list = @messages[field]? || [] of String
+    return if list.includes?(message)
+    list << message
+    @messages[field] = list
+    nil
+  end
+
+  def empty? : Bool
+    @messages.empty?
+  end
+
+  def any? : Bool
+    !@messages.empty?
+  end
+
+  def size : Int32
+    count = 0
+    @messages.each_value { |list| count += list.size }
+    count
+  end
+
+  # Messages for one field, empty when it has none.
+  def on(field : String) : Array(String)
+    @messages[field]? || [] of String
+  end
+
+  def fields : Array(String)
+    @messages.keys
+  end
+
+  # "title can't be blank", one per message.
+  def full_messages : Array(String)
+    out = [] of String
+    @messages.each do |field, list|
+      list.each { |message| out << field + " " + message }
+    end
+    out
+  end
+
+  def to_h : Hash(String, Array(String))
+    @messages
+  end
+end
+
+# A record that did not pass validation, and why. `save` answers it instead
+# of writing anything.
+pub class Invalid
+  getter model : String
+  getter errors : Errors
+
+  def initialize(@model : String, @errors : Errors)
+  end
+end
+
+impl Error for Invalid
+  def message : String
+    @model + " is invalid: " + @errors.full_messages.join(", ")
+  end
+end
+
+# Overrides the table a model maps to: `@[Table("people")]`.
+pub annotation Table
+end
+
+# A form value that is not of its field's type: "abc" for a number.
+pub class CastError
+  getter message : String
+
+  def initialize(@message : String)
+  end
+end

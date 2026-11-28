@@ -37,7 +37,14 @@ import std/crypto::{HMAC, Subtle}
 import std/password::{Bcrypt}
 import std/mutex::{Mutex}
 import environment::{env, production?}
-import model::{Errors, bcrypt_cost, digest_password, verify_password, dummy_digest}
+import model/errors::{Errors}
+import model/passwords::{bcrypt_cost, digest_password, verify_password, dummy_digest}
+
+# What `authentication` expands to names these.
+pub import model/errors
+pub import model/passwords
+pub import model/validations
+pub import model/writes
 
 # Why `authenticate` answered no user: "invalid" (no such address, or a
 # wrong password: the two look the same), "locked", "last_attempt" (one
@@ -242,7 +249,7 @@ pub macro authentication(*modules, authentication_key = :email, password_length 
     update(**fields)
   end
 
-  def __kurt_password_checks(errors : ::Kurt::Model::Errors) : Nil
+  def __kurt_password_checks(errors : ::Kurt::Model::Errors::Errors) : Nil
     \{% if @type.has_method?("__kurt_auth_checks") %}
       __kurt_auth_checks(errors)
     \{% end %}
@@ -251,7 +258,7 @@ pub macro authentication(*modules, authentication_key = :email, password_length 
 
   def __kurt_digest_password : Nil
     if plain = @__kurt_password
-      @encrypted_password = ::Kurt::Model.digest_password(plain) unless plain.empty?
+      @encrypted_password = ::Kurt::Model::Passwords.digest_password(plain) unless plain.empty?
     end
     @__kurt_password = nil
     @__kurt_password_confirmation = nil
@@ -268,7 +275,7 @@ pub macro authentication(*modules, authentication_key = :email, password_length 
 
   # Whether *attempt* is this record's password.
   def valid_password?(attempt : String) : Bool
-    ::Kurt::Model.verify_password(attempt, encrypted_password)
+    ::Kurt::Model::Passwords.verify_password(attempt, encrypted_password)
   end
 
   # Addresses are kept trimmed and lowercase, so "Ada@Example.com " signs in.
@@ -276,7 +283,7 @@ pub macro authentication(*modules, authentication_key = :email, password_length 
     @{{ key }} = {{ key }}.strip.downcase
   end
 
-  ::Kurt::Model.before_validation :__kurt_auth_normalize
+  ::Kurt::Model::Validations.before_validation :__kurt_auth_normalize
 
   # The record an address signs in as, or nil.
   def self.find_for_authentication(value : String) : self | Nil | ::Db::Errors::DBError
@@ -291,7 +298,7 @@ pub macro authentication(*modules, authentication_key = :email, password_length 
   def self.authenticate(value : String, password : String) : self | ::Kurt::Authentication::AuthFailure | ::Db::Errors::DBError
     record = find_for_authentication(value)!
     if record.nil?
-      ::Kurt::Model.verify_password(password, ::Kurt::Model.dummy_digest)
+      ::Kurt::Model::Passwords.verify_password(password, ::Kurt::Model::Passwords.dummy_digest)
       return ::Kurt::Authentication::AuthFailure.new("invalid")
     end
     {% if names.includes?("lock") %}
@@ -317,9 +324,9 @@ pub macro authentication(*modules, authentication_key = :email, password_length 
 
   {% if names.includes?("validation") %}
     # ---- validation --------------------------------------------------
-    ::Kurt::Model.validates {{ authentication_key }}, presence: true, uniqueness: true
+    ::Kurt::Model::Validations.validates {{ authentication_key }}, presence: true, uniqueness: true
 
-    def __kurt_auth_checks(errors : ::Kurt::Model::Errors) : Nil
+    def __kurt_auth_checks(errors : ::Kurt::Model::Errors::Errors) : Nil
       ::Kurt::Authentication.check_email(errors, {{ key.stringify }}, {{ key }})
     end
   {% end %}
@@ -477,7 +484,7 @@ pub macro authentication(*modules, authentication_key = :email, password_length 
       if @failed_attempts >= {{ maximum_attempts }}
         @locked_at = Time.utc
       end
-      ::Kurt::Model.update_row(self.class.table_name, ["failed_attempts", "locked_at"], [@failed_attempts.as(::Db::Value::DBValue), @locked_at.as(::Db::Value::DBValue)], @id)!
+      ::Kurt::Model::Writes.update_row(self.class.table_name, ["failed_attempts", "locked_at"], [@failed_attempts.as(::Db::Value::DBValue), @locked_at.as(::Db::Value::DBValue)], @id)!
       return ::Kurt::Authentication::AuthFailure.new("locked") if access_locked?
       return ::Kurt::Authentication::AuthFailure.new("last_attempt") if @failed_attempts == {{ maximum_attempts }} - 1
       ::Kurt::Authentication::AuthFailure.new("invalid")
@@ -487,7 +494,7 @@ pub macro authentication(*modules, authentication_key = :email, password_length 
       return nil if @failed_attempts == 0 && @locked_at.nil?
       @failed_attempts = 0_i64
       @locked_at = nil
-      ::Kurt::Model.update_row(self.class.table_name, ["failed_attempts", "locked_at"], [@failed_attempts.as(::Db::Value::DBValue), @locked_at.as(::Db::Value::DBValue)], @id)!
+      ::Kurt::Model::Writes.update_row(self.class.table_name, ["failed_attempts", "locked_at"], [@failed_attempts.as(::Db::Value::DBValue), @locked_at.as(::Db::Value::DBValue)], @id)!
       nil
     end
 
@@ -521,7 +528,7 @@ pub macro authentication(*modules, authentication_key = :email, password_length 
       names = ["sign_in_count", "current_sign_in_at", "last_sign_in_at", "current_sign_in_ip", "last_sign_in_ip"]
       values = [@sign_in_count.as(::Db::Value::DBValue), @current_sign_in_at.as(::Db::Value::DBValue), @last_sign_in_at.as(::Db::Value::DBValue),
                 @current_sign_in_ip.as(::Db::Value::DBValue), @last_sign_in_ip.as(::Db::Value::DBValue)]
-      ::Kurt::Model.update_row(self.class.table_name, names, values, @id)!
+      ::Kurt::Model::Writes.update_row(self.class.table_name, names, values, @id)!
       nil
     end
   {% end %}

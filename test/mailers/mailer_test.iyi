@@ -1,4 +1,4 @@
-module test/app/mailers/mailer_test
+module test/mailers/mailer_test
 
 import std/text
 import mailers::*

@@ -1,0 +1,209 @@
+# Authentication on the controller side: `authentication_helpers User` in
+# ApplicationController, `authentication_for "users"` in config/routes.iyi,
+# and `sign_in`/`sign_out` for tests.
+module controllers/authentication
+
+import std/text
+import std/time::{Time}
+import std/mutex::{Mutex}
+import environment::{env, production?}
+
+# What `authentication_helpers` expands to names these.
+pub import controllers/errors
+
+# Who `sign_in` signed in for the test process: "User:5", or "" for
+# nobody.
+TEST_USER = Mutex.new { "" }
+
+# In a test, makes every request after it signed in as *user*, without a
+# sign-in form or a cookie. Refused anywhere but KURT_ENV=test, which
+# `kurt test` sets: a server never runs this.
+pub def sign_in(user : T) : Nil forall T
+  raise "sign_in is for tests, and KURT_ENV is " + env unless env == "test"
+  who = T.model_name + ":" + user.id.to_s
+  TEST_USER.update { |_| who }
+  nil
+end
+
+# Undoes `sign_in`.
+pub def sign_out : Nil
+  TEST_USER.update { |_| "" }
+  nil
+end
+
+# The id `sign_in` signed in as a *model*, in a test; nil anywhere else.
+pub def test_user_id(model : String) : Int64?
+  return nil unless env == "test"
+  who = TEST_USER.get { |value| value }
+  return nil unless who.is_a?(String)
+  return nil if who.empty?
+  name, _, id = who.partition(":")
+  return nil unless name == model
+  id.to_i64?
+end
+
+# ---------------------------------------------------------------------------
+# Authentication: the controller helpers. ApplicationController
+# says which model signs in:
+#
+#   class ApplicationController < Controller
+#     authentication_helpers User
+#   end
+#
+# and every controller and view then has, for that model:
+#
+#   current_user               the signed-in User, or nil
+#   user_signed_in?
+#   authenticate_user!         before_action :authenticate_user!: a visitor
+#                              who is not signed in goes to /users/sign_in,
+#                              and back to the page after signing in
+#   sign_in(user, remember: false)
+#   sign_out(user)
+#   after_sign_in_path_for(user), after_sign_out_path_for(user)
+#
+# `authenticate_user!` is `authenticate_user` with iyi's `!`: it answers
+# Unauthorized when nobody is signed in, and `!` hands that up, which stops
+# the action. The session keeps the user's id under "user_id", renewing the
+# session's id on sign-in. With remember_me, `remember: true` sets a
+# remember_user_token cookie that signs the user in again after the session
+# is gone; with timeout, a session idle for longer than the model's
+# `timeout_in` ends; with tracking, each sign-in is counted.
+# ---------------------------------------------------------------------------
+pub macro authentication_helpers(model, path = nil)
+  {% scope = model.id.stringify.split("::").last.underscore %}
+  {% base = path ? path : "/" + (scope.ends_with?("y") ? scope[0...-1] + "ies" : (scope.ends_with?("s") ? scope + "es" : scope + "s")) %}
+  @__kurt_current_{{ scope.id }} : {{ model }}? = nil
+  @__kurt_current_{{ scope.id }}_loaded : Bool = false
+
+  # The signed-in {{ model }}, or nil; views ask it too.
+  def current_{{ scope.id }} : {{ model }}?
+    unless @__kurt_current_{{ scope.id }}_loaded
+      @__kurt_current_{{ scope.id }}_loaded = true
+      @__kurt_current_{{ scope.id }} = __kurt_find_{{ scope.id }}
+    end
+    @__kurt_current_{{ scope.id }}
+  end
+
+  def {{ scope.id }}_signed_in? : Bool
+    !current_{{ scope.id }}.nil?
+  end
+
+  def __kurt_find_{{ scope.id }} : {{ model }}?
+    if forced = ::Kurt::Controllers::Authentication.test_user_id({{ model.id.stringify.split("::").last }})
+      found = {{ model }}.find?(forced)
+      return found.is_a?({{ model }}) ? found : nil
+    end
+    store = session?
+    return nil if store.nil?
+    if raw = store[{{ scope + "_id" }}]?
+      \{% if {{ model }}.has_method?(:timeout_in) %}
+        if (last = store[{{ scope + "_last_request_at" }}]?) && (at = last.to_i64?)
+          if Time.utc.to_unix - at > {{ model }}.timeout_in && env.cookies[{{ "remember_" + scope + "_token" }}]?.nil?
+            store.clear
+            flash("alert", "Your session expired. Please sign in again to continue.")
+            return nil
+          end
+        end
+        store[{{ scope + "_last_request_at" }}] = Time.utc.to_unix.to_s
+      \{% end %}
+      found = {{ model }}.find?(raw.to_i64? || 0_i64)
+      return found if found.is_a?({{ model }})
+      store.delete({{ scope + "_id" }})
+    end
+    \{% if {{ model }}.has_method?(:remember_token) %}
+      if token = env.cookies[{{ "remember_" + scope + "_token" }}]?
+        found = {{ model }}.from_remember_token(token)
+        if found.is_a?({{ model }})
+          store.regenerate
+          store[{{ scope + "_id" }}] = found.id.to_s
+          store[{{ scope + "_last_request_at" }}] = Time.utc.to_unix.to_s
+          return found
+        end
+      end
+    \{% end %}
+    nil
+  end
+
+  # `before_action :authenticate_{{ scope.id }}!`: nil when someone is signed
+  # in; otherwise Unauthorized, which sends the visitor to the sign-in page
+  # (401 for JSON) and remembers the page to come back to.
+  def authenticate_{{ scope.id }} : ::Kurt::Controllers::Errors::Unauthorized?
+    return nil if current_{{ scope.id }}
+    if (store = session?) && env.request.method == "GET"
+      query = env.request.query_string
+      store[{{ scope + "_return_to" }}] = env.request.path + (query.empty? ? "" : "?" + query)
+      flash("alert", "You need to sign in or sign up before continuing.")
+    end
+    ::Kurt::Controllers::Errors::Unauthorized.new("You need to sign in or sign up before continuing.", {{ base + "/sign_in" }})
+  end
+
+  # Signs *record* in: a new session id first, so an id someone planted
+  # before is worth nothing after; then the remember cookie when asked for,
+  # and the sign-in counted (tracking).
+  def sign_in(record : {{ model }}, remember : Bool = false) : Nil | ::Db::Errors::DBError
+    store = session
+    store.regenerate
+    store[{{ scope + "_id" }}] = record.id.to_s
+    store[{{ scope + "_last_request_at" }}] = Time.utc.to_unix.to_s
+    @__kurt_current_{{ scope.id }} = record
+    @__kurt_current_{{ scope.id }}_loaded = true
+    \{% if {{ model }}.has_method?(:track_sign_in) %}
+      record.track_sign_in(env.request.remote_address)!
+    \{% end %}
+    \{% if {{ model }}.has_method?(:remember_token) %}
+      if remember
+        record.remember_me!
+        env.set_cookie({{ "remember_" + scope + "_token" }}, record.remember_token, http_only: true, secure: ::Kurt::Controllers::Authentication.secure_cookies?, max_age: record.remember_for, same_site: "Lax")
+      end
+    \{% end %}
+    nil
+  end
+
+  # Signs out: the session emptied, the remember cookie and its token void.
+  def sign_out(record : {{ model }}?) : Nil | ::Db::Errors::DBError
+    \{% if {{ model }}.has_method?(:remember_token) %}
+      if found = record
+        found.forget_me!
+      end
+      if env.cookies[{{ "remember_" + scope + "_token" }}]?
+        env.set_cookie({{ "remember_" + scope + "_token" }}, "", http_only: true, max_age: 1, expires: Time.unix(0))
+      end
+    \{% end %}
+    if store = session?
+      store.clear
+    end
+    @__kurt_current_{{ scope.id }} = nil
+    @__kurt_current_{{ scope.id }}_loaded = true
+    nil
+  end
+
+  # Where signing in leads: the page `authenticate_{{ scope.id }}!` sent the
+  # visitor away from, or the home page. Override to change it.
+  def after_sign_in_path_for(record : {{ model }}) : String
+    if (store = session?) && (back = store[{{ scope + "_return_to" }}]?)
+      store.delete({{ scope + "_return_to" }})
+      return back
+    end
+    "/"
+  end
+
+  def after_sign_out_path_for(record : {{ model }}?) : String
+    "/"
+  end
+end
+
+# Whether cookies are sent over HTTPS only: in production.
+pub def secure_cookies? : Bool
+  production?
+end
+
+# The routes of an authentication scope: `authentication_for "users"` in
+# config/routes.iyi. They lead to the controllers `kurt`
+# writes for the scope (`UserSessionsController` and the rest), or to the
+# application's own copies of them; `kurt routes` lists them. `path: "auth"`
+# puts them under /auth instead of /users (then `authentication_helpers User,
+# path: "/auth"` too), for an application whose `resources "users"` has
+# POST /users already.
+pub macro authentication_for(name, path = nil)
+  __kurt_auth_routes_{{ name.id }}(router)
+end

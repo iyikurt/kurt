@@ -1,0 +1,648 @@
+# The query builder `derive model` hands out: `Post.where(...)`, joins,
+# includes, calculations, group_by.
+module model/querying
+
+import std/text
+import std/time::{Time}
+import db/db/core::{Database}
+import db/db/errors::{DBError}
+import db/db/value::{DBValue}
+import datasource::{database, placeholders, postgres?}
+import model/errors::{NotFound, CastError}
+import model/transactions::{Transaction, session_for}
+import model/casting::{number, value_as}
+
+# The mark a plain column name carries in a query's clauses until the SQL
+# is written: there it becomes the table's name and a dot when the query
+# joins other tables (`posts.title`), and nothing otherwise.
+pub COLUMN_MARK = "\e"
+
+# `title` as a query writes it: marked, so a join can qualify it; a name
+# with a dot or anything but letters, digits and _ is written as it is.
+pub def mark_column(column : String) : String
+  return column if column.empty?
+  column.each_char do |c|
+    return column unless c.ascii_alphanumeric? || c == '_'
+  end
+  COLUMN_MARK + column
+end
+
+# A query against T's table, built up and run by `all`, `first`, `count`...
+# Nothing runs until one of those is called, so a scope can be passed around
+# and narrowed: `Post.feed.where(user_id: 5).limit(3).all`.
+#
+#   Post.joins(:user).where("users.name", "Ada").distinct.all!
+#   Post.where(published: true).or_where(Post.where(user_id: 5)).count!
+#   Post.pluck(:title, String)!                      # Array(String)
+#   Post.where(published: true).sum(:views)!         # Float64
+#   Post.group_by(:user_id).having("COUNT(*) > ?", [1]).counts!   # Hash(DBValue, Int64)
+pub class Query(T)
+  @wheres : Array(String)
+  @args : Array(DBValue)
+  @orders : Array(String)?
+  @limit : Int32?
+  @offset : Int32?
+  @on : Transaction?
+  @includes : Array(String)?
+  @preloaded : Array(T)?
+  @joins : Array(String)?
+  @select : String?
+  @distinct : Bool
+  @groups : Array(String)?
+  @havings : Array(String)?
+  @having_args : Array(DBValue)?
+  # What a part of the query could not be built from (an unknown
+  # association): answered as a DBError when it runs.
+  @failure : String?
+
+  def initialize
+    @wheres = [] of String
+    @args = [] of DBValue
+    # Made on first use: most queries never order or include, and a
+    # has_many accessor builds a query per record (`post.comments`).
+    @orders = nil
+    @limit = nil
+    @offset = nil
+    @on = nil
+    @includes = nil
+    @preloaded = nil
+    @joins = nil
+    @select = nil
+    @distinct = false
+    @groups = nil
+    @havings = nil
+    @having_args = nil
+    @failure = nil
+  end
+
+  # Loads associations with the rows, one query each, so a list does not
+  # ask once per row (N+1): `Post.includes(:user, :comments).all!`, then
+  # `post.user?` and `post.comments.all!` ask nothing more.
+  def includes(*names : Symbol) : Query(T)
+    list = @includes || [] of String
+    names.each { |name| list << name.to_s }
+    @includes = list
+    self
+  end
+
+  # Rows `includes` loaded for a has_many: `all`, `count` and `first` answer
+  # them; narrowing the query (`where`, `order`, `limit`...) asks again.
+  def __kurt_preload_rows(rows : Array(T)) : Query(T)
+    @preloaded = rows
+    self
+  end
+
+  # An INNER JOIN for each association named, as the model declares it:
+  # `Post.joins(:user, :comments)`. The rows are still posts, `posts.*`;
+  # narrow by the joined table's columns with their table's name:
+  # `where("users.name", "Ada")`. A has_many join gives a post once per
+  # comment: add `distinct`.
+  def joins(*names : Symbol) : Query(T)
+    names.each { |name| join_association(name.to_s, "INNER") }
+    self
+  end
+
+  # A LEFT OUTER JOIN: rows with no associated record too.
+  def left_joins(*names : Symbol) : Query(T)
+    names.each { |name| join_association(name.to_s, "LEFT OUTER") }
+    self
+  end
+
+  # A join written out: `joins("INNER JOIN tags ON tags.id = taggings.tag_id")`.
+  def joins(sql : String) : Query(T)
+    @preloaded = nil
+    (@joins ||= [] of String) << sql
+    self
+  end
+
+  def join_association(name : String, kind : String) : Nil
+    @preloaded = nil
+    if sql = T.__kurt_join_sql(name, kind)
+      (@joins ||= [] of String) << sql
+    else
+      @failure = T.model_name + " has no association " + name
+    end
+    nil
+  end
+
+  def joined? : Bool
+    !@joins.nil?
+  end
+
+  # The columns to read instead of every one: `select("posts.*, users.name AS author")`.
+  # `all` still makes models, so the selection has to give each field; for
+  # other values, `pluck`.
+  def select(*columns : Symbol | String) : Query(T)
+    @preloaded = nil
+    names = [] of String
+    columns.each { |c| names << (c.is_a?(Symbol) ? mark_column(c.to_s) : c) }
+    @select = names.join(", ")
+    self
+  end
+
+  # SELECT DISTINCT.
+  def distinct : Query(T)
+    @preloaded = nil
+    @distinct = true
+    self
+  end
+
+  # GROUP BY: `group_by(:user_id)`; with `counts`, `sums`... for a value
+  # per group. (Not `group`: in iyi, `group` is the task group.)
+  def group_by(*columns : Symbol | String) : Query(T)
+    @preloaded = nil
+    list = @groups || [] of String
+    columns.each { |c| list << (c.is_a?(Symbol) ? mark_column(c.to_s) : c) }
+    @groups = list
+    self
+  end
+
+  # HAVING, after `group_by`: `having("COUNT(*) > ?", [2])`.
+  def having(fragment : String, args : Array(DBValue) = [] of DBValue) : Query(T)
+    @preloaded = nil
+    (@havings ||= [] of String) << "(" + fragment + ")"
+    list = @having_args || [] of DBValue
+    args.each { |arg| list << arg }
+    @having_args = list
+    self
+  end
+
+  # The rows of either query: `Post.where(published: true).or_where(Post.where(user_id: 5))`,
+  # not `.or` (in iyi, `.or` is the error recovery). Each side's
+  # conditions stay together; joins, order and the rest are this query's.
+  def or_where(other : Query(T)) : Query(T)
+    @preloaded = nil
+    mine = @wheres.empty? ? "1 = 1" : @wheres.join(" AND ")
+    theirs = other.__kurt_wheres.empty? ? "1 = 1" : other.__kurt_wheres.join(" AND ")
+    @wheres = ["((" + mine + ") OR (" + theirs + "))"]
+    other.args.each { |arg| @args << arg }
+    self
+  end
+
+  def __kurt_wheres : Array(String)
+    @wheres
+  end
+
+  # `column IN (...)`; no values matches nothing.
+  def where_in(column : String, values : Array(DBValue)) : Query(T)
+    @preloaded = nil
+    if values.empty?
+      @wheres << "1 = 0"
+    else
+      @wheres << mark_column(column) + " IN (" + values.map { |_| "?" }.join(", ") + ")"
+      values.each { |value| @args << value }
+    end
+    self
+  end
+
+  def where_in(column : Symbol, values : Array(DBValue)) : Query(T)
+    where_in(column.to_s, values)
+  end
+
+  # Runs the query in *tx*: `Comment.where(post_id: 1).on(tx).all`. Nil is
+  # no transaction, so a transaction that may or may not be there passes on.
+  def on(tx : Transaction?) : Query(T)
+    @on = tx
+    self
+  end
+
+  # `column = value`; a nil value is `column IS NULL`.
+  def where(column : String, value : DBValue) : Query(T)
+    @preloaded = nil
+    if value.nil?
+      @wheres << mark_column(column) + " IS NULL"
+    else
+      @wheres << mark_column(column) + " = ?"
+      @args << value
+    end
+    self
+  end
+
+  def where(column : Symbol, value : DBValue) : Query(T)
+    where(column.to_s, value)
+  end
+
+  # `where(published: true, user_id: 5)`: each pair is `column = value`.
+  def where(**conditions : **C) : Query(T) forall C
+    conditions.each do |column, value|
+      where(column.to_s, value.as(DBValue))
+    end
+    self
+  end
+
+  # A fragment of SQL with `?` placeholders: `where_sql("views > ?", [10])`.
+  def where_sql(fragment : String, args : Array(DBValue) = [] of DBValue) : Query(T)
+    @preloaded = nil
+    @wheres << "(" + fragment + ")"
+    args.each { |arg| @args << arg }
+    self
+  end
+
+  def where_not(column : String, value : DBValue) : Query(T)
+    @preloaded = nil
+    if value.nil?
+      @wheres << mark_column(column) + " IS NOT NULL"
+    else
+      @wheres << mark_column(column) + " <> ?"
+      @args << value
+    end
+    self
+  end
+
+  def order(column : String) : Query(T)
+    @preloaded = nil
+    (@orders ||= [] of String) << mark_column(column) + " ASC"
+    self
+  end
+
+  def order(column : Symbol) : Query(T)
+    order(column.to_s)
+  end
+
+  def order_desc(column : String) : Query(T)
+    @preloaded = nil
+    (@orders ||= [] of String) << mark_column(column) + " DESC"
+    self
+  end
+
+  def order_desc(column : Symbol) : Query(T)
+    order_desc(column.to_s)
+  end
+
+  def limit(n : Int32) : Query(T)
+    @preloaded = nil
+    @limit = n
+    self
+  end
+
+  def offset(n : Int32) : Query(T)
+    @preloaded = nil
+    @offset = n
+    self
+  end
+
+  # Page 1 is the first; a page below 1 is page 1.
+  # A page number as a request sends it: `paginate(params[:page])`. Missing
+  # or not a number is page 1.
+  def paginate(page : String?, per : Int32 = 25) : Query(T)
+    paginate((page || "").strip.to_i? || 1, per)
+  end
+
+  def paginate(page : Int32, per : Int32 = 25) : Query(T)
+    page = 1 if page < 1
+    limit(per).offset((page - 1) * per)
+  end
+
+  # Marked column names as SQL: `posts.title` when the query joins, `title`
+  # when it does not.
+  def resolve(text : String) : String
+    return text unless text.includes?(COLUMN_MARK)
+    text.gsub(COLUMN_MARK, joined? ? T.table_name + "." : "")
+  end
+
+  # The WHERE clause, and the arguments it binds.
+  def where_clause : String
+    @wheres.empty? ? "" : " WHERE " + resolve(@wheres.join(" AND "))
+  end
+
+  # FROM, the joins and WHERE: what every statement of the query shares.
+  def from_clause : String
+    sql = " FROM " + T.table_name
+    if joins = @joins
+      sql += " " + joins.join(" ")
+    end
+    sql + where_clause
+  end
+
+  # GROUP BY and HAVING.
+  def group_clause : String
+    sql = ""
+    if (groups = @groups) && !groups.empty?
+      sql += " GROUP BY " + resolve(groups.join(", "))
+    end
+    if (havings = @havings) && !havings.empty?
+      sql += " HAVING " + resolve(havings.join(" AND "))
+    end
+    sql
+  end
+
+  # ORDER BY, LIMIT and OFFSET.
+  def tail_clause : String
+    sql = ""
+    if (orders = @orders) && !orders.empty?
+      sql += " ORDER BY " + resolve(orders.join(", "))
+    end
+    if n = @limit
+      sql += " LIMIT " + n.to_s
+    end
+    if n = @offset
+      sql += " LIMIT -1" if @limit.nil? && !postgres?
+      sql += " OFFSET " + n.to_s
+    end
+    sql
+  end
+
+  def select_list : String
+    if chosen = @select
+      resolve(chosen)
+    else
+      joined? ? T.table_name + ".*" : "*"
+    end
+  end
+
+  def to_sql : String
+    "SELECT " + (@distinct ? "DISTINCT " : "") + select_list + from_clause + group_clause + tail_clause
+  end
+
+  # The arguments the statement binds: the conditions', then HAVING's.
+  def args : Array(DBValue)
+    if extra = @having_args
+      @args + extra
+    else
+      @args
+    end
+  end
+
+  def failure : DBError?
+    if message = @failure
+      DBError.new(message)
+    else
+      nil
+    end
+  end
+
+  # Every row the query matches.
+  def all : Array(T) | DBError
+    if loaded = @preloaded
+      return loaded.dup
+    end
+    if failed = failure
+      return failed
+    end
+    rows = session_for(@on).query_all(placeholders(to_sql), args: args, as: T)!
+    if names = @includes
+      names.each do |name|
+        if failure = T.__kurt_preload(rows, name, @on)
+          return failure
+        end
+      end
+    end
+    rows
+  end
+
+  # The first row, or NotFound when there is none.
+  def first : T | NotFound | DBError
+    if loaded = @preloaded
+      return loaded.empty? ? NotFound.new(T.model_name) : loaded[0]
+    end
+    rows = limit(1).all!
+    rows.empty? ? NotFound.new(T.model_name) : rows[0]
+  end
+
+  # The first row, or nil when there is none.
+  def first? : T | Nil | DBError
+    if loaded = @preloaded
+      return loaded.empty? ? nil : loaded[0]
+    end
+    rows = limit(1).all!
+    rows.empty? ? nil : rows[0]
+  end
+
+  # An id as a request sends it: `find(params[:id])`. Text that is not a
+  # number finds nothing, without asking the database.
+  def find(id : String) : T | NotFound | DBError
+    number = id.strip.to_i64?
+    number ? find(number) : NotFound.new(T.model_name)
+  end
+
+  def find(id : Int64) : T | NotFound | DBError
+    where("id", id).first
+  end
+
+  # One value from the database: a COUNT, a SUM...
+  def scalar(sql : String) : DBValue | DBError
+    if failed = failure
+      return failed
+    end
+    session_for(@on).scalar(placeholders(sql), args: args)
+  end
+
+  def count : Int64 | DBError
+    if loaded = @preloaded
+      return loaded.size.to_i64
+    end
+    groups = @groups
+    sql = if groups && !groups.empty?
+            # One row per group: what the groups are, not every column.
+            "SELECT COUNT(*) FROM (" + values_sql(groups.join(", ")) + ") AS kurt_counted"
+          elsif @distinct || @select
+            "SELECT COUNT(*) FROM (" + to_sql + ") AS kurt_counted"
+          else
+            "SELECT COUNT(*)" + from_clause
+          end
+    value = scalar(sql)!
+    case value
+    when Int64 then value
+    when Int32 then value.to_i64
+    else            0_i64
+    end
+  end
+
+  # Whether any row matches. EXISTS stops at the first one, where COUNT
+  # would read them all.
+  def exists? : Bool | DBError
+    if loaded = @preloaded
+      return !loaded.empty?
+    end
+    groups = @groups
+    inner = if (groups && !groups.empty?) || @distinct || @select
+              "SELECT 1 FROM (" + to_sql + ") AS kurt_counted"
+            else
+              "SELECT 1" + from_clause
+            end
+    case value = scalar("SELECT EXISTS (" + inner + ")")!
+    when Bool  then value
+    when Int64 then value != 0
+    when Int32 then value != 0
+    else            false
+    end
+  end
+
+  # Deletes every row the query matches, without loading them; answers how
+  # many went. With joins, the rows are chosen by their ids.
+  def delete_all : Int64 | DBError
+    if failed = failure
+      return failed
+    end
+    sql = if joined?
+            "DELETE FROM " + T.table_name + " WHERE id IN (SELECT " + T.table_name + ".id" + from_clause + ")"
+          else
+            "DELETE FROM " + T.table_name + where_clause
+          end
+    session_for(@on).exec(placeholders(sql), args: @args)!.rows_affected
+  end
+
+  # ---- values instead of models ---------------------------------------
+
+  # The statement that reads *columns* instead of the rows.
+  def values_sql(columns : String) : String
+    "SELECT " + (@distinct ? "DISTINCT " : "") + resolve(columns) + from_clause + group_clause + tail_clause
+  end
+
+  def read_values(sql : String, width : Int32) : Array(Array(DBValue)) | DBError
+    if failed = failure
+      return failed
+    end
+    rows = [] of Array(DBValue)
+    problem = nil
+    reader = ->(rs : ::Db::Core::ResultSet) do
+      row = [] of DBValue
+      width.times do
+        value = rs.read
+        if value.is_a?(DBError)
+          problem = value
+          row << nil
+        else
+          row << value
+        end
+      end
+      rows << row
+      nil
+    end
+    session_for(@on).query_each(placeholders(sql), args: args) { |rs| reader.call(rs) }!
+    if failed = problem
+      return failed
+    end
+    rows
+  end
+
+  # One column's values: `Post.pluck(:title)!` is `Array(DBValue)`; with a
+  # type, `Post.pluck(:title, String)!` is `Array(String)`. An expression
+  # works too: `pluck("COUNT(*)")`.
+  def pluck(column : Symbol | String) : Array(DBValue) | DBError
+    name = column.is_a?(Symbol) ? mark_column(column.to_s) : column
+    read_values(values_sql(name), 1)!.map { |row| row[0] }
+  end
+
+  def pluck(column : Symbol | String, type : K.class) : Array(K) | DBError forall K
+    list = [] of K
+    pluck(column)!.each do |value|
+      converted = ::Kurt::Model::Casting.value_as(value, K)
+      return DBError.new("pluck: " + column.to_s + " is not a " + K.to_s + ": " + value.inspect) if converted.is_a?(CastError)
+      list << converted
+    end
+    list
+  end
+
+  # Several columns: one array of values per row.
+  def pluck(*columns : Symbol | String) : Array(Array(DBValue)) | DBError
+    names = [] of String
+    columns.each { |c| names << (c.is_a?(Symbol) ? mark_column(c.to_s) : c) }
+    read_values(values_sql(names.join(", ")), names.size)
+  end
+
+  # The ids: `Post.where(published: true).ids!`.
+  def ids : Array(Int64) | DBError
+    pluck(:id, Int64)
+  end
+
+  # ---- calculations ------------------------------------------------------
+
+  def float_type : String
+    postgres? ? "DOUBLE PRECISION" : "REAL"
+  end
+
+  # The sum of a column, 0.0 when no row matches: `Order.sum(:total)!`.
+  # `sum(:quantity, Int64)` for a whole number.
+  def sum(column : Symbol | String) : Float64 | DBError
+    value = scalar(values_sql("CAST(COALESCE(SUM(" + column_sql(column) + "), 0) AS " + float_type + ")"))!
+    ::Kurt::Model::Casting.number(value)
+  end
+
+  def sum(column : Symbol | String, type : Int64.class) : Int64 | DBError
+    value = scalar(values_sql("CAST(COALESCE(SUM(" + column_sql(column) + "), 0) AS " + (postgres? ? "BIGINT" : "INTEGER") + ")"))!
+    ::Kurt::Model::Casting.number(value).to_i64
+  end
+
+  # The mean, nil when no row matches.
+  def average(column : Symbol | String) : Float64 | Nil | DBError
+    value = scalar(values_sql("CAST(AVG(" + column_sql(column) + ") AS " + float_type + ")"))!
+    value.nil? ? nil : ::Kurt::Model::Casting.number(value)
+  end
+
+  # The smallest value, nil when no row matches: `minimum(:price, Float64)`,
+  # `minimum(:created_at, Time)`; without a type, the value as read.
+  def minimum(column : Symbol | String) : DBValue | DBError
+    scalar(values_sql("MIN(" + column_sql(column) + ")"))
+  end
+
+  def minimum(column : Symbol | String, type : K.class) : K | Nil | DBError forall K
+    typed(minimum(column)!, K, "minimum")
+  end
+
+  def maximum(column : Symbol | String) : DBValue | DBError
+    scalar(values_sql("MAX(" + column_sql(column) + ")"))
+  end
+
+  def maximum(column : Symbol | String, type : K.class) : K | Nil | DBError forall K
+    typed(maximum(column)!, K, "maximum")
+  end
+
+  def typed(value : DBValue, type : K.class, what : String) : K | Nil | DBError forall K
+    return nil if value.nil?
+    converted = ::Kurt::Model::Casting.value_as(value, K)
+    return DBError.new(what + ": not a " + K.to_s + ": " + value.inspect) if converted.is_a?(CastError)
+    converted
+  end
+
+  def column_sql(column : Symbol | String) : String
+    column.is_a?(Symbol) ? mark_column(column.to_s) : column
+  end
+
+  # ---- per group, after `group_by` -----------------------------------
+
+  # The rows in each group: `Post.group_by(:user_id).counts!` is
+  # `{1 => 3, 2 => 1}`, keyed by the group's value.
+  def counts : Hash(DBValue, Int64) | DBError
+    out = {} of DBValue => Int64
+    grouped("COUNT(*)")!.each { |pair| out[pair[0]] = ::Kurt::Model::Casting.number(pair[1]).to_i64 }
+    out
+  end
+
+  # The sum of *column* in each group.
+  def sums(column : Symbol | String) : Hash(DBValue, Float64) | DBError
+    out = {} of DBValue => Float64
+    grouped("CAST(COALESCE(SUM(" + column_sql(column) + "), 0) AS " + float_type + ")")!.each { |pair| out[pair[0]] = ::Kurt::Model::Casting.number(pair[1]) }
+    out
+  end
+
+  # The mean of *column* in each group.
+  def averages(column : Symbol | String) : Hash(DBValue, Float64) | DBError
+    out = {} of DBValue => Float64
+    grouped("CAST(AVG(" + column_sql(column) + ") AS " + float_type + ")")!.each { |pair| out[pair[0]] = ::Kurt::Model::Casting.number(pair[1]) }
+    out
+  end
+
+  def minimums(column : Symbol | String) : Hash(DBValue, DBValue) | DBError
+    out = {} of DBValue => DBValue
+    grouped("MIN(" + column_sql(column) + ")")!.each { |pair| out[pair[0]] = pair[1] }
+    out
+  end
+
+  def maximums(column : Symbol | String) : Hash(DBValue, DBValue) | DBError
+    out = {} of DBValue => DBValue
+    grouped("MAX(" + column_sql(column) + ")")!.each { |pair| out[pair[0]] = pair[1] }
+    out
+  end
+
+  # The group's value and *expression*, per group.
+  def grouped(expression : String) : Array(Tuple(DBValue, DBValue)) | DBError
+    groups = @groups
+    return DBError.new("counts, sums...: call `group_by` first") if groups.nil? || groups.empty?
+    rows = read_values(values_sql(groups.join(", ") + ", " + expression), groups.size + 1)!
+    rows.map do |row|
+      key = groups.size == 1 ? row[0] : row[0, groups.size].as(DBValue)
+      {key, row[groups.size]}
+    end
+  end
+end

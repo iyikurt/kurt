@@ -104,6 +104,28 @@ When working on Kurt itself, `KURT_PATH=~/src/kurt kurt new app` adds a
 `replace` line, so the application uses your checkout instead of the
 published version.
 
+## Upgrading to 0.4
+
+0.4 splits `model.iyi` and `controllers.iyi` into the `model/` and
+`controllers/` folders (the files are listed under
+[Development](#development)). An application's own files have no imports,
+so most applications need nothing but the new `require` line:
+
+```
+require github.com/iyikurt/kurt v0.4.0 as kurt
+```
+
+A file that imported Kurt by hand names the new modules:
+`import kurt/model::*` becomes `kurt/model/record::*` (`derive model`),
+`kurt/model/associations::*`, `kurt/model/validations::*`,
+`kurt/model/errors::*` (NotFound, Invalid, Errors) and so on;
+`import kurt/controllers::*` becomes `kurt/controllers/controller::*`,
+`kurt/controllers/filters::*`, `kurt/controllers/rendering::*`,
+`kurt/controllers/routing::*`, `kurt/controllers/errors::*`. Qualified
+names moved with them: `Kurt::Model::NotFound` is
+`Kurt::Model::Errors::NotFound`, `Kurt::Model::Query` is
+`Kurt::Model::Querying::Query`.
+
 ## Commands
 
 | Command | What it does |
@@ -1310,8 +1332,22 @@ The model, fixture, authentication, jobs and storage tests pass on both SQLite a
 
 | File | |
 |---|---|
-| `model.iyi` | `Query(T)` (joins, pluck, calculations, group_by), `derive model`, association macros (through), `NotFound` / `Invalid` / `Errors` |
-| `controllers.iyi` | `Controller`, `render`, route macros, `before_action`, error pages |
+| `model/errors.iyi` | `NotFound`, `Invalid`, `Errors`, `CastError`, `@[Table]` |
+| `model/transactions.iyi` | `Transaction`, `transaction`, `session_for` |
+| `model/casting.iyi` | database and form values as field types |
+| `model/querying.iyi` | `Query(T)`: where, joins, includes, pluck, calculations, group_by |
+| `model/writes.iyi` | the rows `save` and `destroy` write; `insert_all`, `upsert_all` |
+| `model/validations.iyi` | `validates`, `before_save` and the other callbacks |
+| `model/passwords.iyi` | bcrypt, for `authentication :password` |
+| `model/record.iyi` | `derive model` |
+| `model/associations.iyi` | `belongs_to`, `has_many` (through), `has_one` |
+| `controllers/errors.iyi` | `Unauthorized`, `Forbidden`, `TooManyRequests`, `Halt` |
+| `controllers/error_pages.iyi` | `install_error_pages`, `/up`, live reload |
+| `controllers/controller.iyi` | `Controller`: params, redirect_to, flash, session, json, link_to, path_to |
+| `controllers/filters.iyi` | `before_action`, `skip_before_action` |
+| `controllers/rendering.iyi` | `render`, `form_with`, `form_style` |
+| `controllers/routing.iyi` | `resources`, `namespace`, `root`, `get`/`post`/..., `kurt routes`' table |
+| `controllers/authentication.iyi` | `authentication_helpers`, `authentication_for`, `sign_in` in tests |
 | `strong_parameters.iyi` | `params.require(...).permit(...)` |
 | `helpers.iyi` | view helpers |
 | `forms.iyi` | `form_with`'s form builder |

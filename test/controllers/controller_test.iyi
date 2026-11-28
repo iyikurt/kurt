@@ -1,12 +1,23 @@
-module test/app/controllers/controller_test
+module test/controllers/controller_test
 
 import std/text
 import db/db/errors::{DBError}
 import web/iyi_web/router::{Router, RouteHandler}
 import web/iyi_web/harness::*
 import datasource::{database}
-import model::*
-import controllers::*
+import model/errors::*
+import model/transactions::*
+import model/querying::*
+import model/validations::*
+import model/record::*
+import model/associations::*
+import controllers/errors::*
+import controllers/controller::*
+import controllers/filters::*
+import controllers/rendering::*
+import controllers/routing::*
+import controllers/authentication::*
+import controllers/error_pages::*
 import helpers::*
 
 class Post

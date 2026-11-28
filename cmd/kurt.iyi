@@ -132,7 +132,7 @@ def framework_path : String?
   end
   if exe = Process.executable
     root = File.dirname(File.dirname(File.real_path(exe)))
-    return root if File.exists?(root + "/model.iyi") && File.exists?(root + "/cmd/kurt/generators.iyi")
+    return root if File.exists?(root + "/model/record.iyi") && File.exists?(root + "/cmd/kurt/generators.iyi")
   end
   nil
 end

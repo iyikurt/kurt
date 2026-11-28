@@ -269,7 +269,7 @@ pub def auth_routes_source(scope : AuthScope) : String
     rows << {"post", p + "/unlock", "unlocks", "create"}
     rows << {"get", p + "/unlock", "unlocks", "show"}
   end
-  html = "import web/iyi_web/router::{Router}\n\n# The routes `authentication_for \"" + scope.plural + "\"` draws, written by kurt from " + scope.model + "'s modules.\n"
+  html = "import web/iyi_web/router::{Router}\nimport kurt/controllers/routing::*\n\n# The routes `authentication_for \"" + scope.plural + "\"` draws, written by kurt from " + scope.model + "'s modules.\n"
   html += "pub def __kurt_auth_routes_" + scope.plural + "(router : Router) : Nil\n"
   rows.each { |r| html += "  " + r[0] + " \"" + r[1] + "\", " + scope.controller(r[2]) + ", :" + r[3] + "\n" }
   html + "  nil\nend\n"

@@ -1,0 +1,265 @@
+# Associations, written in the class body above `derive model`:
+# `belongs_to`, `has_many` (with `through:`), `has_one`, and the links
+# `joins`, `includes` and `dependent:` follow.
+module model/associations
+
+import std/text
+
+# What the association macros expand to names these.
+pub import db/db/errors
+pub import db/db/serializable
+pub import db/db/value
+pub import model/errors
+pub import model/transactions
+pub import model/querying
+
+# `belongs_to user : User` writes `user`, the linked record by the `user_id`
+# column, and `user?`, nil when the link is empty or dangling.
+# `belongs_to author : User, foreign_key: writer_id` names another column.
+pub macro belongs_to(decl, foreign_key = nil)
+  {% key = foreign_key ? foreign_key.id : (decl.var.stringify + "_id").id %}
+  @[::Db::Serializable::DBField(ignore: true)]
+  @__kurt_{{ decl.var }}_loaded : Bool = false
+
+  @[::Db::Serializable::DBField(ignore: true)]
+  @__kurt_{{ decl.var }} : {{ decl.type }}? = nil
+
+  def {{ decl.var }} : {{ decl.type }} | ::Kurt::Model::Errors::NotFound | ::Db::Errors::DBError
+    if @__kurt_{{ decl.var }}_loaded
+      return @__kurt_{{ decl.var }} || ::Kurt::Model::Errors::NotFound.new({{ decl.type.stringify }})
+    end
+    {{ decl.type }}.find({{ key }})
+  end
+
+  def {{ decl.var }}? : {{ decl.type }} | Nil | ::Db::Errors::DBError
+    return @__kurt_{{ decl.var }} if @__kurt_{{ decl.var }}_loaded
+    {{ decl.type }}.find?({{ key }})
+  end
+
+  def __kurt_set_{{ decl.var }}(record : {{ decl.type }}?) : Nil
+    @__kurt_{{ decl.var }} = record
+    @__kurt_{{ decl.var }}_loaded = true
+  end
+
+  ::Kurt::Model::Associations.__kurt_join_link({{ decl.var.stringify }}, {{ @type.class.methods.any? { |m| m.name == "__kurt_join_sql" } }}) do |kind|
+    kind + " JOIN " + {{ decl.type }}.table_name + " ON " + {{ decl.type }}.table_name + ".id = " + table_name + "." + {{ key.stringify }}
+  end
+
+  ::Kurt::Model::Associations.__kurt_preload_link({{ decl.var.stringify }}, {{ @type.methods.any? { |m| m.name == "__kurt_preload_into" } }}) do |records, on|
+    ids = [] of ::Db::Value::DBValue
+    seen = {} of Int64 => Bool
+    records.each do |record|
+      id = record.{{ key }}
+      next if id.nil? || id == 0 || seen.has_key?(id.to_i64)
+      seen[id.to_i64] = true
+      ids << id
+    end
+    found = ids.empty? ? [] of {{ decl.type }} : {{ decl.type }}.query.on(on).where_in("id", ids).all!
+    by_id = {} of Int64 => {{ decl.type }}
+    found.each { |row| by_id[row.id] = row }
+    records.each do |record|
+      id = record.{{ key }}
+      record.__kurt_set_{{ decl.var }}(id.nil? ? nil : by_id[id.to_i64]?)
+    end
+  end
+end
+
+# One association's part of `__kurt_join_sql`, the chain `joins` calls:
+# the JOIN that reaches it from this model's table, INNER or LEFT OUTER.
+pub macro __kurt_join_link(name, chained, &block)
+  def self.__kurt_join_sql(__kurt_name : String, __kurt_kind : String) : String?
+    unless __kurt_name == {{ name }}
+      {% if chained %}
+        return previous_def
+      {% else %}
+        return nil
+      {% end %}
+    end
+    {{ block.args[0] }} = __kurt_kind
+    {{ block.body }}
+  end
+end
+
+# One association's part of `__kurt_preload_into`, the chain `includes`
+# calls: its name, and the block that loads it for the records. Instance
+# methods, so the chain can see the links before it (previous_def).
+pub macro __kurt_preload_link(name, chained, &block)
+  def __kurt_preload_into(__kurt_records : Array(self), name : String, __kurt_on : ::Kurt::Model::Transactions::Transaction?) : ::Db::Errors::DBError?
+    unless name == {{ name }}
+      {% if chained %}
+        return previous_def
+      {% else %}
+        return ::Db::Errors::DBError.new(self.class.model_name + " has no association " + name)
+      {% end %}
+    end
+    {{ block.args[0] }} = __kurt_records
+    {{ block.args[1] }} = __kurt_on
+    {{ block.body }}
+    nil
+  end
+end
+
+# `has_many comments : Comment` writes `comments`, a query over the comments
+# whose `<this model>_id` is this record's id. Nothing runs until the query
+# is: `post.comments.order(:id).limit(5).all`.
+# `has_many posts : Post, foreign_key: author_id` names another column.
+#
+# `dependent: :destroy` destroys them first when this record is destroyed,
+# each with its callbacks and its own dependents; `dependent: :delete_all`
+# deletes their rows in one statement, without loading them.
+#
+# `through:` reaches them across another table:
+#
+#   class Post < ApplicationRecord
+#     has_many taggings : Tagging
+#     has_many tags : Tag, through: :taggings      # taggings.post_id, taggings.tag_id
+#   end
+#
+#   class User < ApplicationRecord
+#     has_many posts : Post
+#     has_many comments : Comment, through: :posts # posts.user_id, comments.post_id
+#   end
+#
+# The through table is the one the name says (`taggings`); which side holds
+# the key is read from the target's columns (a Comment with `post_id`
+# belongs to the through table, a Tag without `tagging_id` is pointed at by
+# `taggings.tag_id`). `source_key:` names that key when it is not
+# `<target>_id`. A through association is a query (`post.tags.order(:name)`)
+# and can be joined (`Post.joins(:tags)`); `includes` does not load it.
+pub macro has_many(decl, foreign_key = nil, dependent = nil, through = nil, source_key = nil)
+  {% key = foreign_key ? foreign_key.id.stringify : (@type.name.split("::").last.underscore + "_id") %}
+  {% if through %}
+    {% middle = through.id.stringify %}
+    {% middle_one = middle.ends_with?("ies") ? middle[0...-3] + "y" : (middle.ends_with?("ses") || middle.ends_with?("xes") ? middle[0...-2] : (middle.ends_with?("s") ? middle[0...-1] : middle)) %}
+    {% target = decl.var.stringify %}
+    {% target_one = target.ends_with?("ies") ? target[0...-3] + "y" : (target.ends_with?("ses") || target.ends_with?("xes") ? target[0...-2] : (target.ends_with?("s") ? target[0...-1] : target)) %}
+    {% source = source_key ? source_key.id.stringify : target_one + "_id" %}
+    {% back = middle_one + "_id" %}
+
+    # {{ decl.var }} through {{ middle.id }}.
+    def {{ decl.var }} : ::Kurt::Model::Querying::Query({{ decl.type }})
+      {{ decl.type }}.query.joins(self.class.__kurt_through_{{ decl.var }}("INNER", false)).where({{ middle + "." + key }}, @id)
+    end
+
+    # The join from the target's table to {{ middle.id }} (*from_owner*
+    # false), or from this model's table through {{ middle.id }} to the
+    # target (true, for `joins`).
+    def self.__kurt_through_{{ decl.var }}(kind : String, from_owner : Bool) : String
+      there = {{ decl.type }}.table_name
+      # The target holds the key ({{ decl.type }}.{{ back.id }}), or the
+      # through table does ({{ middle.id }}.{{ source.id }}).
+      link = \{% if {{ decl.type }}.instance_vars.any? { |v| v.name == {{ back }} } %}there + "." + {{ back }} + " = " + {{ middle }} + ".id"\{% else %}{{ middle }} + "." + {{ source }} + " = " + there + ".id"\{% end %}
+      if from_owner
+        kind + " JOIN " + {{ middle }} + " ON " + {{ middle + "." + key }} + " = " + table_name + ".id " + kind + " JOIN " + there + " ON " + link
+      else
+        kind + " JOIN " + {{ middle }} + " ON " + link
+      end
+    end
+
+    ::Kurt::Model::Associations.__kurt_join_link({{ decl.var.stringify }}, {{ @type.class.methods.any? { |m| m.name == "__kurt_join_sql" } }}) do |kind|
+      __kurt_through_{{ decl.var }}(kind, true)
+    end
+  {% else %}
+  @[::Db::Serializable::DBField(ignore: true)]
+  @__kurt_{{ decl.var }} : Array({{ decl.type }})? = nil
+
+  def {{ decl.var }} : ::Kurt::Model::Querying::Query({{ decl.type }})
+    found = {{ decl.type }}.query.where({{ key }}, @id)
+    if loaded = @__kurt_{{ decl.var }}
+      found.__kurt_preload_rows(loaded)
+    end
+    found
+  end
+
+  def __kurt_set_{{ decl.var }}(rows : Array({{ decl.type }})) : Nil
+    @__kurt_{{ decl.var }} = rows
+  end
+
+  ::Kurt::Model::Associations.__kurt_join_link({{ decl.var.stringify }}, {{ @type.class.methods.any? { |m| m.name == "__kurt_join_sql" } }}) do |kind|
+    kind + " JOIN " + {{ decl.type }}.table_name + " ON " + {{ decl.type }}.table_name + "." + {{ key }} + " = " + table_name + ".id"
+  end
+
+  ::Kurt::Model::Associations.__kurt_preload_link({{ decl.var.stringify }}, {{ @type.methods.any? { |m| m.name == "__kurt_preload_into" } }}) do |records, on|
+    ids = records.map { |record| record.id.as(::Db::Value::DBValue) }
+    children = ids.empty? ? [] of {{ decl.type }} : {{ decl.type }}.query.on(on).where_in({{ key }}, ids).all!
+    grouped = {} of Int64 => Array({{ decl.type }})
+    children.each do |child|
+      owner = child.{{ key.id }}.to_i64
+      (grouped[owner] ||= [] of {{ decl.type }}) << child
+    end
+    records.each { |record| record.__kurt_set_{{ decl.var }}(grouped[record.id]? || [] of {{ decl.type }}) }
+  end
+  {% if dependent %}
+    ::Kurt::Model::Associations.__kurt_dependent({{ decl.type }}, {{ key }}, {{ dependent }}, {{ @type.methods.any? { |m| m.name == "__kurt_dependents" } }})
+  {% end %}
+  {% end %}
+end
+
+# One `dependent:` link in the chain `destroy` runs before deleting the row.
+pub macro __kurt_dependent(type, key, dependent, chained = false)
+  {% unless dependent == :destroy || dependent == :delete_all %}
+    {% raise "dependent: is :destroy or :delete_all, not " + dependent.stringify %}
+  {% end %}
+  def __kurt_dependents(on : ::Kurt::Model::Transactions::Transaction?) : ::Db::Errors::DBError?
+    {% if chained %}
+      if failure = previous_def
+        return failure
+      end
+    {% end %}
+    {% if dependent == :delete_all %}
+      {{ type }}.query.where({{ key }}, @id).on(on).delete_all!
+    {% else %}
+      {{ type }}.query.where({{ key }}, @id).on(on).all!.each do |child|
+        gone = child.destroy(on: on)
+        return gone if gone.is_a?(::Db::Errors::DBError)
+      end
+    {% end %}
+    nil
+  end
+end
+
+# `has_one profile : Profile`: the one record whose `<this model>_id` is
+# this record's id.
+pub macro has_one(decl, foreign_key = nil, dependent = nil)
+  {% key = foreign_key ? foreign_key.id.stringify : (@type.name.split("::").last.underscore + "_id") %}
+  @[::Db::Serializable::DBField(ignore: true)]
+  @__kurt_{{ decl.var }}_loaded : Bool = false
+
+  @[::Db::Serializable::DBField(ignore: true)]
+  @__kurt_{{ decl.var }} : {{ decl.type }}? = nil
+
+  def {{ decl.var }} : {{ decl.type }} | ::Kurt::Model::Errors::NotFound | ::Db::Errors::DBError
+    if @__kurt_{{ decl.var }}_loaded
+      return @__kurt_{{ decl.var }} || ::Kurt::Model::Errors::NotFound.new({{ decl.type.stringify }})
+    end
+    {{ decl.type }}.query.where({{ key }}, @id).first
+  end
+
+  def {{ decl.var }}? : {{ decl.type }} | Nil | ::Db::Errors::DBError
+    return @__kurt_{{ decl.var }} if @__kurt_{{ decl.var }}_loaded
+    {{ decl.type }}.query.where({{ key }}, @id).first?
+  end
+
+  def __kurt_set_{{ decl.var }}(record : {{ decl.type }}?) : Nil
+    @__kurt_{{ decl.var }} = record
+    @__kurt_{{ decl.var }}_loaded = true
+  end
+
+  ::Kurt::Model::Associations.__kurt_join_link({{ decl.var.stringify }}, {{ @type.class.methods.any? { |m| m.name == "__kurt_join_sql" } }}) do |kind|
+    kind + " JOIN " + {{ decl.type }}.table_name + " ON " + {{ decl.type }}.table_name + "." + {{ key }} + " = " + table_name + ".id"
+  end
+
+  ::Kurt::Model::Associations.__kurt_preload_link({{ decl.var.stringify }}, {{ @type.methods.any? { |m| m.name == "__kurt_preload_into" } }}) do |records, on|
+    ids = records.map { |record| record.id.as(::Db::Value::DBValue) }
+    children = ids.empty? ? [] of {{ decl.type }} : {{ decl.type }}.query.on(on).where_in({{ key }}, ids).order("id").all!
+    by_owner = {} of Int64 => {{ decl.type }}
+    children.each do |child|
+      owner = child.{{ key.id }}.to_i64
+      by_owner[owner] = child unless by_owner.has_key?(owner)
+    end
+    records.each { |record| record.__kurt_set_{{ decl.var }}(by_owner[record.id]?) }
+  end
+  {% if dependent %}
+    ::Kurt::Model::Associations.__kurt_dependent({{ decl.type }}, {{ key }}, {{ dependent }}, {{ @type.methods.any? { |m| m.name == "__kurt_dependents" } }})
+  {% end %}
+end

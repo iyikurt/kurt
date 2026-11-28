@@ -11,7 +11,7 @@
 #     <%= f.submit %>
 #   <% end %>
 #
-# `form_with` itself is a macro of the controller's (controllers.iyi): it
+# `form_with` itself is a macro of the controller's (controllers/rendering.iyi): it
 # prints the `<form>` tag, the CSRF field and, for a record that is saved
 # already, `_method=patch`, then the block, then `</form>`. A `<% %>` tag,
 # not `<%= %>`: the template writes the form as it goes.
@@ -28,7 +28,7 @@ import std/html::{HTML}
 import std/time::{Time}
 import db/db/value::{DBValue}
 import web/iyi_web/templates::{SafeHTML}
-import model::{Errors}
+import model/errors::{Errors}
 import helpers::{attributes_html}
 import inflector::{humanize, underscore}
 

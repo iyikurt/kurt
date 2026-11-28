@@ -1,0 +1,663 @@
+# The model layer: a table mapped to a class by one `derive model`, a query
+# builder over the `db` package, relations as macros, validation.
+#
+#   @[Table("posts")]                # optional: the default is the plural of
+#   class Post                       # the class name, underscored
+#     property title : String
+#     property body : String
+#     property user_id : Int64
+#
+#     belongs_to user : User         # relations go ABOVE the derive: a
+#     has_many comments : Comment    # derive reads the declarations above it
+#
+#     validates :title, presence: true   # validations and callbacks,
+#     before_save :set_slug              # also above the derive
+#
+#     derive model
+#
+#     def validate(errors : Errors) : Nil   # rules of your own
+#       errors.add("title", "can't be blank") if title.empty?
+#     end
+#   end
+#
+#   Post.all!                                    # Array(Post) | DBError
+#   Post.find(1)!                                # Post | NotFound | DBError
+#   Post.where(published: true).order_desc(:id).limit(10).all!
+#   Post.title("Hello").first?!                  # one typed finder per field
+#   post = Post.create(title: "Hi", body: "...", user_id: 1)!   # | Invalid
+#   post.user!.name
+#   post.comments.order(:id).all!
+#
+# Why macros and not annotations for relations: a derive is handed the type's
+# name and its fields with their types, nothing else (SPEC.md II.4), so it
+# cannot see `@[BelongsTo(User)]`. A macro called in the class body reads only
+# its own arguments, which R-5 allows. That was Phase 0's gate.
+module model/record
+
+import std/text
+
+# What `derive model` expands to names these.
+pub import db/db/errors
+pub import db/db/serializable
+pub import db/db/value
+pub import inflector
+pub import model/errors
+pub import model/transactions
+pub import model/casting
+pub import model/querying
+pub import model/writes
+
+# Maps the class to its table. Writes, from the fields above it:
+#
+# * the row mapping (`db_serializable_non_strict`, so a column the class does
+#   not declare is passed over);
+# * `id`, unless the class declares it;
+# * `new(**fields)` with every field optional;
+# * class methods: `table_name`, `query`, `all`, `find`, `find?`, `first`,
+#   `first?`, `count`, `where`, `order`, `order_desc`, `limit`, `paginate`,
+#   `create`, `delete_all`, and one typed finder per field (`Post.title("Hi")`,
+#   a wrong field name is a compile error);
+# * instance methods: `save`, `destroy`, `persisted?`, `new_record?`, `valid?`,
+#   `errors`, `attributes`.
+#
+# `created_at` and `updated_at` fields of type Time are stamped by `save`.
+pub macro model(declaration)
+  {% has_id = declaration[:fields].any? { |f| f[:name] == "@id" } %}
+  {% unless has_id %}
+    property id : Int64 = 0_i64
+  {% end %}
+  # A field named @__kurt_... is the framework's own (a password being set),
+  # not a column.
+  {% columns = declaration[:fields].reject { |f| f[:name] == "@id" || f[:name].starts_with?("@__kurt") } %}
+
+  # The mapping reads the fields when it is typed, not from its argument; and
+  # a class with no fields yet (its table not migrated) would hand it `[]`.
+  ::Db::Serializable.db_serializable_with(nil, false)
+
+  # What validation found last; not a column.
+  @[::Db::Serializable::DBField(ignore: true)]
+  @__kurt_errors : ::Kurt::Model::Errors::Errors? = nil
+
+  # What the last `assign` could not convert; not a column.
+  @[::Db::Serializable::DBField(ignore: true)]
+  @__kurt_cast_errors : ::Kurt::Model::Errors::Errors? = nil
+
+  # The transaction a save or destroy is running in, while it runs.
+  @[::Db::Serializable::DBField(ignore: true)]
+  @__kurt_on : ::Kurt::Model::Transactions::Transaction? = nil
+
+  # An Int64 field takes an Int32 too: `Post.create(user_id: 1)`.
+  def initialize(*, id : Int64 | Int32 = 0_i64{% for f in columns %}, {{ f[:name].id.stringify[1..-1].id }} : {{ f[:type] }}{% if f[:type] <= Int64 %} | Int32{% end %} | Nil = nil{% end %})
+    @id = id.to_i64
+    {% for f in columns %}
+      {% name = f[:name].id.stringify[1..-1].id %}
+      \{% if @type.instance_vars.find { |v| v.name == {{ name.stringify }} }.has_default_value? %}
+        @{{ name }} = {% if f[:type] <= Int64 %}::Kurt::Model::Casting.coerce({{ name }}, Int64){% else %}{{ name }}.as({{ f[:type] }}){% end %} unless {{ name }}.nil?
+      \{% else %}
+        {% if f[:type].nilable? %}
+          @{{ name }} = {{ name }}
+        {% else %}
+          @{{ name }} = {{ name }}.nil? ? ::Kurt::Model::Casting.zero_value({{ f[:type] }}) : {% if f[:type] <= Int64 %}::Kurt::Model::Casting.coerce({{ name }}, Int64){% else %}{{ name }}.as({{ f[:type] }}){% end %}
+        {% end %}
+      \{% end %}
+    {% end %}
+  end
+
+  # A record from a form's permitted fields: `Post.new(post_params)`.
+  def initialize(attributes : Hash(String, String))
+    @id = 0_i64
+    {% for f in columns %}
+      {% name = f[:name].id.stringify[1..-1].id %}
+      \{% unless @type.instance_vars.find { |v| v.name == {{ name.stringify }} }.has_default_value? %}
+        @{{ name }} = {% if f[:type].nilable? %}nil{% else %}::Kurt::Model::Casting.zero_value({{ f[:type] }}){% end %}
+      \{% end %}
+    {% end %}
+    assign(attributes)
+  end
+
+  # Sets the fields *attributes* names, each converted to its field's type;
+  # keys that are not fields, and `id`, are passed over. A value that does
+  # not convert ("abc" for a number) is kept out and becomes a validation
+  # error, so the next `save` answers false with it in `errors`.
+  def assign(attributes : Hash(String, String)) : Nil
+    pending = ::Kurt::Model::Errors::Errors.new
+    {% for f in columns %}
+      {% name = f[:name].id.stringify[1..-1].id %}
+      {% inner = f[:type].nilable? ? f[:type].union_types.reject { |t| t == Nil }.first : f[:type] %}
+      if raw = attributes[{{ name.stringify }}]?
+        {% if f[:type].nilable? && !(inner <= String) %}
+          if raw.strip.empty?
+            @{{ name }} = nil
+          else
+            value = ::Kurt::Model::Casting.cast(raw, {{ inner }})
+            if value.is_a?(::Kurt::Model::Errors::CastError)
+              pending.add({{ name.stringify }}, value.message)
+            else
+              @{{ name }} = value
+            end
+          end
+        {% else %}
+          value = ::Kurt::Model::Casting.cast(raw, {{ inner }})
+          if value.is_a?(::Kurt::Model::Errors::CastError)
+            pending.add({{ name.stringify }}, value.message)
+          else
+            @{{ name }} = value
+          end
+        {% end %}
+      end
+    {% end %}
+    @__kurt_cast_errors = pending.empty? ? nil : pending
+    \{% if @type.has_method?("__kurt_assign_password") %}
+      __kurt_assign_password(attributes)
+    \{% end %}
+    nil
+  end
+
+  # Assigns the form's permitted fields and saves: `post.update(post_params)`.
+  def update(attributes : Hash(String, String), on : ::Kurt::Model::Transactions::Transaction? = nil) : Bool | ::Db::Errors::DBError
+    assign(attributes)
+    save(on: on)
+  end
+
+  def self.create(attributes : Hash(String, String), on : ::Kurt::Model::Transactions::Transaction? = nil) : self | ::Kurt::Model::Errors::Invalid | ::Db::Errors::DBError
+    record = new(attributes)
+    return ::Kurt::Model::Errors::Invalid.new({{ declaration[:name] }}, record.errors) unless record.save(on: on)!
+    record
+  end
+
+  # `Post.transaction do |tx| ... end`: see model/transactions.iyi.
+  def self.transaction(on : ::Kurt::Model::Transactions::Transaction? = nil, & : ::Kurt::Model::Transactions::Transaction -> T) : T | Nil | ::Db::Errors::DBError forall T
+    ::Kurt::Model::Transactions.transaction(on) { |tx| yield tx }
+  end
+
+  # A query run in *tx*: `Post.on(tx).find(id)`.
+  def self.on(tx : ::Kurt::Model::Transactions::Transaction?) : ::Kurt::Model::Querying::Query(self)
+    query.on(tx)
+  end
+
+  # `Post.includes(:user).order_desc(:id).all!`: see Query#includes.
+  def self.includes(*names : Symbol) : ::Kurt::Model::Querying::Query(self)
+    query.includes(*names)
+  end
+
+  # `Post.joins(:user)`, `Post.pluck(:title, String)`, `Post.sum(:views)`...:
+  # see Query.
+  def self.joins(*names : Symbol) : ::Kurt::Model::Querying::Query(self)
+    query.joins(*names)
+  end
+
+  def self.joins(sql : String) : ::Kurt::Model::Querying::Query(self)
+    query.joins(sql)
+  end
+
+  def self.left_joins(*names : Symbol) : ::Kurt::Model::Querying::Query(self)
+    query.left_joins(*names)
+  end
+
+  def self.select(*columns : Symbol | String) : ::Kurt::Model::Querying::Query(self)
+    query.select(*columns)
+  end
+
+  def self.distinct : ::Kurt::Model::Querying::Query(self)
+    query.distinct
+  end
+
+  def self.group_by(*columns : Symbol | String) : ::Kurt::Model::Querying::Query(self)
+    query.group_by(*columns)
+  end
+
+  def self.where_sql(fragment : String, args : Array(::Db::Value::DBValue) = [] of ::Db::Value::DBValue) : ::Kurt::Model::Querying::Query(self)
+    query.where_sql(fragment, args)
+  end
+
+  def self.where_not(column : String | Symbol, value : ::Db::Value::DBValue) : ::Kurt::Model::Querying::Query(self)
+    query.where_not(column.to_s, value)
+  end
+
+  def self.pluck(column : Symbol | String) : Array(::Db::Value::DBValue) | ::Db::Errors::DBError
+    query.pluck(column)
+  end
+
+  def self.pluck(column : Symbol | String, type : K.class) : Array(K) | ::Db::Errors::DBError forall K
+    query.pluck(column, K)
+  end
+
+  def self.pluck(*columns : Symbol | String) : Array(Array(::Db::Value::DBValue)) | ::Db::Errors::DBError
+    query.pluck(*columns)
+  end
+
+  def self.ids : Array(Int64) | ::Db::Errors::DBError
+    query.ids
+  end
+
+  def self.sum(column : Symbol | String) : Float64 | ::Db::Errors::DBError
+    query.sum(column)
+  end
+
+  def self.sum(column : Symbol | String, type : Int64.class) : Int64 | ::Db::Errors::DBError
+    query.sum(column, Int64)
+  end
+
+  def self.average(column : Symbol | String) : Float64 | Nil | ::Db::Errors::DBError
+    query.average(column)
+  end
+
+  def self.minimum(column : Symbol | String) : ::Db::Value::DBValue | ::Db::Errors::DBError
+    query.minimum(column)
+  end
+
+  def self.minimum(column : Symbol | String, type : K.class) : K | Nil | ::Db::Errors::DBError forall K
+    query.minimum(column, K)
+  end
+
+  def self.maximum(column : Symbol | String) : ::Db::Value::DBValue | ::Db::Errors::DBError
+    query.maximum(column)
+  end
+
+  def self.maximum(column : Symbol | String, type : K.class) : K | Nil | ::Db::Errors::DBError forall K
+    query.maximum(column, K)
+  end
+
+  def self.exists? : Bool | ::Db::Errors::DBError
+    query.exists?
+  end
+
+  # Loads the association *name* into *records*; see Query#includes.
+  def self.__kurt_preload(records : Array(self), name : String, on : ::Kurt::Model::Transactions::Transaction?) : ::Db::Errors::DBError?
+    return nil if records.empty?
+    records[0].__kurt_preload_into(records, name, on)
+  end
+
+  \{% unless @type.class.methods.any? { |m| m.name == "__kurt_join_sql" } %}
+    # A model with no associations has nothing to join.
+    def self.__kurt_join_sql(name : String, kind : String) : String?
+      nil
+    end
+  \{% end %}
+
+  \{% unless @type.methods.any? { |m| m.name == "__kurt_preload_into" } %}
+    # A model with no associations has nothing to include.
+    def __kurt_preload_into(records : Array(self), name : String, on : ::Kurt::Model::Transactions::Transaction?) : ::Db::Errors::DBError?
+      ::Db::Errors::DBError.new(self.class.model_name + " has no association " + name)
+    end
+  \{% end %}
+
+  # Worked out once: every statement names it.
+  KURT_TABLE_NAME = \{% if ann = @type.annotation(::Kurt::Model::Errors::Table) %}\{{ ann[0] }}\{% else %}::Kurt::Inflector.pluralize(::Kurt::Inflector.underscore({{ declaration[:name] }}))\{% end %}
+
+  def self.table_name : String
+    KURT_TABLE_NAME
+  end
+
+  # The class's own name, unqualified: "Post".
+  def self.model_name : String
+    {{ declaration[:name] }}
+  end
+
+  # The column names `save` writes, in order.
+  def self.column_names : Array(String)
+    [{% for f in columns %}{{ f[:name].id.stringify[1..-1] }}, {% end %}] of String
+  end
+
+  def self.query : ::Kurt::Model::Querying::Query(self)
+    ::Kurt::Model::Querying::Query(self).new
+  end
+
+  def self.all : Array(self) | ::Db::Errors::DBError
+    query.all
+  end
+
+  def self.find(id : Int64) : self | ::Kurt::Model::Errors::NotFound | ::Db::Errors::DBError
+    query.find(id)
+  end
+
+  def self.find(id : Int32) : self | ::Kurt::Model::Errors::NotFound | ::Db::Errors::DBError
+    query.find(id.to_i64)
+  end
+
+  # `Post.find(params[:id])`: text that is not a number is NotFound (404).
+  def self.find(id : String) : self | ::Kurt::Model::Errors::NotFound | ::Db::Errors::DBError
+    query.find(id)
+  end
+
+  def self.find?(id : String) : self | Nil | ::Db::Errors::DBError
+    number = id.strip.to_i64?
+    number ? find?(number) : nil
+  end
+
+  def self.find?(id : Int32) : self | Nil | ::Db::Errors::DBError
+    query.where("id", id.to_i64).first?
+  end
+
+  def self.find?(id : Int64) : self | Nil | ::Db::Errors::DBError
+    query.where("id", id).first?
+  end
+
+  def self.first : self | ::Kurt::Model::Errors::NotFound | ::Db::Errors::DBError
+    query.order("id").first
+  end
+
+  def self.first? : self | Nil | ::Db::Errors::DBError
+    query.order("id").first?
+  end
+
+  def self.last? : self | Nil | ::Db::Errors::DBError
+    query.order_desc("id").first?
+  end
+
+  def self.count : Int64 | ::Db::Errors::DBError
+    query.count
+  end
+
+  def self.where(**conditions : **C) : ::Kurt::Model::Querying::Query(self) forall C
+    query.where(**conditions)
+  end
+
+  def self.where(column : String, value : ::Db::Value::DBValue) : ::Kurt::Model::Querying::Query(self)
+    query.where(column, value)
+  end
+
+  def self.order(column : String | Symbol) : ::Kurt::Model::Querying::Query(self)
+    query.order(column)
+  end
+
+  def self.order_desc(column : String | Symbol) : ::Kurt::Model::Querying::Query(self)
+    query.order_desc(column)
+  end
+
+  def self.limit(n : Int32) : ::Kurt::Model::Querying::Query(self)
+    query.limit(n)
+  end
+
+  def self.paginate(page : String?, per : Int32 = 25) : ::Kurt::Model::Querying::Query(self)
+    query.paginate(page, per)
+  end
+
+  def self.paginate(page : Int32, per : Int32 = 25) : ::Kurt::Model::Querying::Query(self)
+    query.paginate(page, per)
+  end
+
+  def self.delete_all : Int64 | ::Db::Errors::DBError
+    query.delete_all
+  end
+
+  # Builds a record and saves it: the record, or Invalid when it did not
+  # pass validation (`Post.create(...)!` hands that up, and the framework
+  # answers 422), or a DBError.
+  def self.create(*, on : ::Kurt::Model::Transactions::Transaction? = nil, **fields : **F) : self | ::Kurt::Model::Errors::Invalid | ::Db::Errors::DBError forall F
+    record = new(**fields)
+    return ::Kurt::Model::Errors::Invalid.new({{ declaration[:name] }}, record.errors) unless record.save(on: on)!
+    record
+  end
+
+  # Many rows in one INSERT, without validations or callbacks: the ids of
+  # the rows written. A row that would break a unique index is skipped
+  # (ON CONFLICT DO NOTHING) unless `skip_duplicates: false`, which makes it
+  # an error. `created_at` and `updated_at` are filled when not given.
+  #
+  #   Post.insert_all([{title: "A", user_id: 1}, {title: "B", user_id: 1}])!
+  def self.insert_all(rows : Array(R), skip_duplicates : Bool = true, on : ::Kurt::Model::Transactions::Transaction? = nil) : Array(Int64) | ::Db::Errors::DBError forall R
+    ::Kurt::Model::Writes.insert_all(table_name, column_names, rows, skip_duplicates, on)
+  end
+
+  # Inserts the rows, or updates the ones whose *unique_by* columns match a
+  # row there already (ON CONFLICT ... DO UPDATE), in one statement; their
+  # ids. *unique_by* needs a unique index on those columns.
+  #
+  #   User.upsert_all([{email: "ada@example.com", name: "Ada"}], unique_by: :email)!
+  def self.upsert_all(rows : Array(R), unique_by : Symbol | Array(Symbol), on : ::Kurt::Model::Transactions::Transaction? = nil) : Array(Int64) | ::Db::Errors::DBError forall R
+    keys = unique_by.is_a?(Symbol) ? [unique_by.to_s] : unique_by.map(&.to_s)
+    ::Kurt::Model::Writes.upsert_all(table_name, column_names, rows, keys, on)
+  end
+
+  # The first row with these *fields*, or a new one created with them, so
+  # running it twice (db/seeds.iyi) makes one row:
+  #
+  #   User.find_or_create_by(email: "ada@example.com") do |user|
+  #     user.name = "Ada"                 # only for a new one
+  #     user.password = "secret123"
+  #   end!
+  def self.find_or_create_by(*, on : ::Kurt::Model::Transactions::Transaction? = nil, **fields : **F) : self | ::Kurt::Model::Errors::Invalid | ::Db::Errors::DBError forall F
+    if found = query.on(on).where(**fields).first?!
+      return found
+    end
+    record = new(**fields)
+    return ::Kurt::Model::Errors::Invalid.new({{ declaration[:name] }}, record.errors) unless record.save(on: on)!
+    record
+  end
+
+  def self.find_or_create_by(*, on : ::Kurt::Model::Transactions::Transaction? = nil, **fields : **F, &block : self -> _) : self | ::Kurt::Model::Errors::Invalid | ::Db::Errors::DBError forall F
+    if found = query.on(on).where(**fields).first?!
+      return found
+    end
+    record = new(**fields)
+    yield record
+    return ::Kurt::Model::Errors::Invalid.new({{ declaration[:name] }}, record.errors) unless record.save(on: on)!
+    record
+  end
+
+  {% for f in columns %}
+    {% name = f[:name].id.stringify[1..-1] %}
+    # Rows whose `{{ name.id }}` is *value*.
+    def self.{{ name.id }}(value : {{ f[:type] }}{% if f[:type] <= Int64 %} | Int32{% end %}) : ::Kurt::Model::Querying::Query(self)
+      query.where({{ name }}, value)
+    end
+  {% end %}
+
+  def persisted? : Bool
+    @id != 0
+  end
+
+  # The transaction the running save or destroy is in, for a callback to
+  # write in it too: `Profile.create(user_id: id, on: current_transaction)!`.
+  # Nil outside a save or destroy, or when it runs without one.
+  def current_transaction : ::Kurt::Model::Transactions::Transaction?
+    @__kurt_on
+  end
+
+  def new_record? : Bool
+    @id == 0
+  end
+
+  # What the last validation found: `save` and `valid?` fill it, and a form
+  # prints it (`post.errors.full_messages`). Empty before either has run.
+  def errors : ::Kurt::Model::Errors::Errors
+    found = @__kurt_errors
+    return found if found
+    fresh = ::Kurt::Model::Errors::Errors.new
+    @__kurt_errors = fresh
+    fresh
+  end
+
+  # Runs `before_validation`, the `validates` lines and `validate` (each when
+  # the model has it) and keeps what they found in `errors`. A DBError when a
+  # check that asks the database (uniqueness) or a callback could not run.
+  def __kurt_check : Bool | ::Db::Errors::DBError
+    \{% for m in @type.methods.select { |m| m.name.starts_with?("__kurt_before_validation__") } %}
+      if failure = \{{ m.name.id }}
+        return failure
+      end
+    \{% end %}
+    found = ::Kurt::Model::Errors::Errors.new
+    if pending = @__kurt_cast_errors
+      pending.to_h.each { |field, messages| messages.each { |message| found.add(field, message) } }
+    end
+    \{% for m in @type.methods.select { |m| m.name.starts_with?("__kurt_validations__") } %}
+      if failure = \{{ m.name.id }}(found)
+        @__kurt_errors = found
+        return failure
+      end
+    \{% end %}
+    \{% if @type.has_method?("__kurt_password_checks") %}
+      __kurt_password_checks(found)
+    \{% end %}
+    # has_one_attached's checks (storage.iyi), one per attachment.
+    \{% for m in @type.methods.select { |m| m.name.starts_with?("__kurt_check_") } %}
+      \{{ m.name.id }}(found)
+    \{% end %}
+    \{% if @type.has_method?("validate") %}
+      validate(found)
+    \{% end %}
+    @__kurt_errors = found
+    found.empty?
+  end
+
+  # True when every validation passes; the reasons are in `errors`. A check
+  # that could not reach the database counts as a failure, with its message.
+  def valid? : Bool
+    case checked = __kurt_check
+    in Bool then checked
+    in ::Db::Errors::DBError
+      errors.add("base", "could not be validated: " + checked.message)
+      false
+    end
+  end
+
+  # Column values in `column_names` order.
+  def attributes : Array(::Db::Value::DBValue)
+    values = [] of ::Db::Value::DBValue
+    {% for f in columns %}
+      values << @{{ f[:name].id.stringify[1..-1].id }}
+    {% end %}
+    values
+  end
+
+  # Validates, then inserts a new record or updates a persisted one. False
+  # when validation failed, with the reasons in `errors`; a DBError when the
+  # database did:
+  #
+  #   if post.save!                 # `!` hands a DBError up (503)
+  #     redirect_to path_to(post), notice: "Saved."
+  #   else
+  #     render "posts/edit", status: 422
+  #   end
+  #
+  # Callbacks run in this order: before_validation, (validation),
+  # before_save, before_create or before_update, (the write), after_create or
+  # after_update, after_save.
+  #
+  # `save(on: tx)` saves in a transaction; callbacks see it as
+  # `current_transaction`, to write in the same one.
+  def save(on : ::Kurt::Model::Transactions::Transaction? = nil) : Bool | ::Db::Errors::DBError
+    @__kurt_on = on
+    defer (@__kurt_on = nil)
+    return false unless __kurt_check!
+    \{% for m in @type.methods.select { |m| m.name.starts_with?("__kurt_before_save__") } %}
+      if failure = \{{ m.name.id }}
+        return failure
+      end
+    \{% end %}
+    {% if columns.any? { |f| f[:name] == "@updated_at" } %}
+      @updated_at = ::Kurt::Model::Casting.now
+    {% end %}
+    \{% if @type.has_method?("__kurt_digest_password") %}
+      __kurt_digest_password
+    \{% end %}
+    if new_record?
+      \{% for m in @type.methods.select { |m| m.name.starts_with?("__kurt_before_create__") } %}
+        if failure = \{{ m.name.id }}
+          return failure
+        end
+      \{% end %}
+      {% if columns.any? { |f| f[:name] == "@created_at" } %}
+        @created_at = ::Kurt::Model::Casting.now
+      {% end %}
+      @id = ::Kurt::Model::Writes.insert_row(self.class.table_name, self.class.column_names, attributes, on)!
+      \{% for m in @type.methods.select { |m| m.name.starts_with?("__kurt_after_create__") } %}
+        if failure = \{{ m.name.id }}
+          return failure
+        end
+      \{% end %}
+    else
+      \{% for m in @type.methods.select { |m| m.name.starts_with?("__kurt_before_update__") } %}
+        if failure = \{{ m.name.id }}
+          return failure
+        end
+      \{% end %}
+      ::Kurt::Model::Writes.update_row(self.class.table_name, self.class.column_names, attributes, @id, on)!
+      \{% for m in @type.methods.select { |m| m.name.starts_with?("__kurt_after_update__") } %}
+        if failure = \{{ m.name.id }}
+          return failure
+        end
+      \{% end %}
+    end
+    # Files waiting to be attached (has_one_attached), now that the record
+    # has an id.
+    \{% for m in @type.methods.select { |m| m.name.starts_with?("__kurt_attach_") } %}
+      if failure = \{{ m.name.id }}
+        return failure
+      end
+    \{% end %}
+    \{% for m in @type.methods.select { |m| m.name.starts_with?("__kurt_after_save__") } %}
+      if failure = \{{ m.name.id }}
+        return failure
+      end
+    \{% end %}
+    true
+  end
+
+  # Sets the fields given and saves: `post.update(title: "New")`. Answers
+  # what `save` does.
+  def update(*, on : ::Kurt::Model::Transactions::Transaction? = nil{% for f in columns %}, {{ f[:name].id.stringify[1..-1].id }} : {{ f[:type] }}{% if f[:type] <= Int64 %} | Int32{% end %} | Nil = nil{% end %}) : Bool | ::Db::Errors::DBError
+    {% for f in columns %}
+      {% name = f[:name].id.stringify[1..-1].id %}
+      @{{ name }} = {% if f[:type] <= Int64 %}::Kurt::Model::Casting.coerce({{ name }}, Int64){% else %}{{ name }}.as({{ f[:type] }}){% end %} unless {{ name }}.nil?
+    {% end %}
+    save(on: on)
+  end
+
+  # Deletes the row. NotFound when it was already gone.
+  # before_destroy and after_destroy run around it, and the `dependent:`
+  # records go first. A model with dependents is destroyed in a transaction
+  # (its own, unless *on* is one), so it goes with them or not at all.
+  def destroy(on : ::Kurt::Model::Transactions::Transaction? = nil) : self | ::Kurt::Model::Errors::NotFound | ::Db::Errors::DBError
+    \{% if @type.has_method?("__kurt_dependents") %}
+      if on.nil?
+        done = ::Kurt::Model::Transactions.transaction { |tx| __kurt_destroy(tx) }
+        return done || ::Kurt::Model::Errors::NotFound.new({{ declaration[:name] }})
+      end
+    \{% end %}
+    __kurt_destroy(on)
+  end
+
+  def __kurt_destroy(on : ::Kurt::Model::Transactions::Transaction?) : self | ::Kurt::Model::Errors::NotFound | ::Db::Errors::DBError
+    @__kurt_on = on
+    defer (@__kurt_on = nil)
+    \{% for m in @type.methods.select { |m| m.name.starts_with?("__kurt_before_destroy__") } %}
+      if failure = \{{ m.name.id }}
+        return failure
+      end
+    \{% end %}
+    \{% if @type.has_method?("__kurt_dependents") %}
+      if failure = __kurt_dependents(on)
+        return failure
+      end
+    \{% end %}
+    gone = ::Kurt::Model::Writes.delete_row(self.class.table_name, @id, on)!
+    return ::Kurt::Model::Errors::NotFound.new({{ declaration[:name] }}) if gone == 0
+    \{% for m in @type.methods.select { |m| m.name.starts_with?("__kurt_purge_") } %}
+      if failure = \{{ m.name.id }}
+        return failure
+      end
+    \{% end %}
+    \{% for m in @type.methods.select { |m| m.name.starts_with?("__kurt_after_destroy__") } %}
+      if failure = \{{ m.name.id }}
+        return failure
+      end
+    \{% end %}
+    self
+  end
+
+  # Adds *by* to an integer column in the database and here, without
+  # rewriting the other columns: `post.increment(:comments_count)`.
+  def increment(column : Symbol, by : Int64 = 1_i64, on : ::Kurt::Model::Transactions::Transaction? = nil) : self | ::Db::Errors::DBError
+    name = column.to_s
+    ::Kurt::Model::Writes.increment_column(self.class.table_name, name, by, @id, on)!
+    {% for f in columns %}
+      {% if f[:type].stringify == "Int64" %}
+        @{{ f[:name].id.stringify[1..-1].id }} += by if name == {{ f[:name].id.stringify[1..-1] }}
+      {% end %}
+    {% end %}
+    self
+  end
+end

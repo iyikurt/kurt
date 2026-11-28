@@ -1097,6 +1097,11 @@ pub def agents_md(app : String) : String
   - `db/migrations/<timestamp>_<name>.sql`: `-- up` and `-- down` sections of plain SQL.
   - `test/<name>_test.iyi`: tests through the routes (`dispatch(RouteHandler.new(routes), ...)`).
   - A file that needs another module adds its own `import` line at the top.
+  - Kurt's own modules, should a file name one: `kurt/model/...` (`record` for `derive model`,
+    `associations`, `validations`, `querying` for `Query`, `errors` for NotFound/Invalid/Errors,
+    `transactions`) and `kurt/controllers/...` (`controller`, `filters`, `rendering`, `routing`,
+    `authentication`, `errors` for Unauthorized/Forbidden/Halt, `error_pages`). Every kind of
+    file already imports the ones it needs.
 
   ## Commands
 

@@ -1,0 +1,148 @@
+# Values between the database, a form and a field: what a column was read
+# as, what a form's text means for a field's type, a field's zero value.
+module model/casting
+
+import std/text
+import std/time::{Time}
+import db/db/value::{DBValue}
+import model/errors::{CastError}
+
+# A number a calculation answered, as a Float64 (0.0 for NULL).
+pub def number(value : DBValue) : Float64
+  case value
+  when Float64 then value
+  when Float32 then value.to_f64
+  when Int64   then value.to_f
+  when Int32   then value.to_f
+  when String  then value.to_f? || 0.0
+  else              0.0
+  end
+end
+
+# A value read from the database as *type*: the drivers answer an INTEGER
+# as Int64 or Int32, a REAL as Float64, a SQLite date as text.
+pub def value_as(value : DBValue, type : String.class) : String | CastError
+  value.is_a?(String) ? value : CastError.new("not text")
+end
+
+pub def value_as(value : DBValue, type : Int64.class) : Int64 | CastError
+  case value
+  when Int64 then value
+  when Int32 then value.to_i64
+  else            CastError.new("not a whole number")
+  end
+end
+
+pub def value_as(value : DBValue, type : Int32.class) : Int32 | CastError
+  case value
+  when Int32 then value
+  when Int64 then value.to_i32
+  else            CastError.new("not a whole number")
+  end
+end
+
+pub def value_as(value : DBValue, type : Float64.class) : Float64 | CastError
+  case value
+  when Float64, Float32, Int64, Int32 then number(value)
+  else                                     CastError.new("not a number")
+  end
+end
+
+pub def value_as(value : DBValue, type : Bool.class) : Bool | CastError
+  case value
+  when Bool  then value
+  when Int64 then value != 0
+  when Int32 then value != 0
+  else            CastError.new("not a Bool")
+  end
+end
+
+pub def value_as(value : DBValue, type : Time.class) : Time | CastError
+  case value
+  when Time   then value
+  when String then cast(value, Time)
+  else             CastError.new("not a time")
+  end
+end
+
+# A form's text as a field's type, for `assign`.
+pub def cast(raw : String, type : String.class) : String | CastError
+  raw
+end
+
+pub def cast(raw : String, type : Int64.class) : Int64 | CastError
+  text = raw.strip
+  return CastError.new("can't be blank") if text.empty?
+  text.to_i64? || CastError.new("is not a number")
+end
+
+pub def cast(raw : String, type : Int32.class) : Int32 | CastError
+  text = raw.strip
+  return CastError.new("can't be blank") if text.empty?
+  text.to_i? || CastError.new("is not a number")
+end
+
+pub def cast(raw : String, type : Float64.class) : Float64 | CastError
+  text = raw.strip
+  return CastError.new("can't be blank") if text.empty?
+  text.to_f? || CastError.new("is not a number")
+end
+
+# A checkbox sends "1" (with a hidden "0" before it), and nothing at all
+# when it has no hidden field and is not ticked.
+pub def cast(raw : String, type : Bool.class) : Bool | CastError
+  case raw.strip.downcase
+  when "1", "true", "on", "yes"     then true
+  when "0", "false", "off", "no", "" then false
+  else                                    CastError.new("is not true or false")
+  end
+end
+
+# What a datetime-local or date input sends, and the database's own text.
+pub def cast(raw : String, type : Time.class) : Time | CastError
+  text = raw.strip
+  return CastError.new("can't be blank") if text.empty?
+  ["%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"].each do |pattern|
+    parsed = Time.parse_utc(text, pattern)
+    return parsed if parsed.is_a?(Time)
+  end
+  CastError.new("is not a date")
+end
+
+# A value given to `new` as the field's type: an Int32 widens to Int64.
+pub def coerce(value : Int32, type : Int64.class) : Int64
+  value.to_i64
+end
+
+pub def coerce(value : Int64, type : Int64.class) : Int64
+  value
+end
+
+# A field's value when `new` was not given one.
+pub def zero_value(type : String.class) : String
+  ""
+end
+
+pub def zero_value(type : Int64.class) : Int64
+  0_i64
+end
+
+pub def zero_value(type : Int32.class) : Int32
+  0
+end
+
+pub def zero_value(type : Float64.class) : Float64
+  0.0
+end
+
+pub def zero_value(type : Bool.class) : Bool
+  false
+end
+
+pub def zero_value(type : Time.class) : Time
+  Time.utc
+end
+
+pub def now : Time
+  Time.utc
+end

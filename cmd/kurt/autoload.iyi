@@ -45,35 +45,48 @@ pub class Source
   end
 end
 
+# The model modules an application's files name things from: `derive model`
+# and the macros above it, the errors, `Query` and `Transaction`. What
+# those expand to reaches the rest (casting, writes, passwords) through
+# their `pub import`s.
+pub def model_imports : Array(String)
+  ["import kurt/model/errors::*", "import kurt/model/transactions::*", "import kurt/model/querying::*",
+   "import kurt/model/validations::*", "import kurt/model/record::*", "import kurt/model/associations::*"]
+end
+
 pub def models_imports : Array(String)
-  ["import std/text", "import std/time::{Time}", "import std/regex::{Regex}", "import kurt/model::*", "import kurt/authentication::*", "import kurt/storage::*"]
+  ["import std/text", "import std/time::{Time}", "import std/regex::{Regex}"] + model_imports +
+    ["import kurt/authentication::*", "import kurt/storage::*"]
 end
 
 pub def mailers_imports : Array(String)
   ["import std/text", "import std/time::{Time}", "import db/db/errors::{DBError}",
    "import web/iyi_web/templates::{raw, content_for, yield_content}",
-   "import kurt/mailers::*", "import kurt/helpers::*", "import kurt/model::*", "import app/models::*"]
+   "import kurt/mailers::*", "import kurt/helpers::*"] + model_imports + ["import app/models::*"]
 end
 
 pub def controllers_imports : Array(String)
   ["import std/text", "import std/time::{Time}", "import db/db/errors::{DBError}",
    "import web/iyi_web/templates::{raw, content_for, yield_content}",
-   "import kurt/controllers::*", "import kurt/helpers::*", "import kurt/model::*", "import kurt/authentication::*",
-   "import kurt/storage::*", "import app/models::*", "import app/mailers::*", "import app/jobs::*"]
+   "import kurt/controllers/errors::*", "import kurt/controllers/controller::*", "import kurt/controllers/filters::*",
+   "import kurt/controllers/rendering::*", "import kurt/controllers/authentication::*",
+   "import kurt/controllers/error_pages::{json_request?}", "import kurt/helpers::*"] + model_imports +
+    ["import kurt/authentication::*", "import kurt/storage::*", "import app/models::*", "import app/mailers::*", "import app/jobs::*"]
 end
 
 pub def jobs_imports : Array(String)
-  ["import std/text", "import std/time::{Time}", "import db/db/errors::{DBError}",
-   "import kurt/jobs::*", "import kurt/model::*", "import kurt/storage::*", "import kurt/mailers::{perform_delivery}",
-   "import app/models::*", "import app/mailers::*"]
+  ["import std/text", "import std/time::{Time}", "import db/db/errors::{DBError}", "import kurt/jobs::*"] + model_imports +
+    ["import kurt/storage::*", "import kurt/mailers::{perform_delivery}", "import app/models::*", "import app/mailers::*"]
 end
 
 pub def routes_imports : Array(String)
-  ["import web/iyi_web/router::{Router}", "import kurt/controllers::*", "import kurt/storage::{install_file_routes}", "import app/controllers::*"]
+  ["import web/iyi_web/router::{Router}", "import kurt/controllers/routing::*",
+   "import kurt/controllers/authentication::{authentication_for}", "import kurt/controllers/error_pages::{install_error_pages}",
+   "import kurt/storage::{install_file_routes}", "import app/controllers::*"]
 end
 
 pub def entry_imports : Array(String)
-  ["import std/time::{Time}", "import kurt/controllers::{live_reload?, routes_table}",
+  ["import std/time::{Time}", "import kurt/controllers/error_pages::{live_reload?}", "import kurt/controllers/routing::{routes_table}",
    "import web/iyi_web/dsl::*", "import web/iyi_web/session::{SessionHandler}",
    "import web/iyi_web/csrf::{CSRFHandler}", "import web/iyi_web/override::{OverrideMethodHandler}",
    "import web/iyi_web/security_headers::{SecurityHeadersHandler}", "import web/iyi_web/request_id::{RequestIdHandler}",
@@ -85,11 +98,11 @@ end
 
 pub def test_imports : Array(String)
   ["import std/text", "import std/time::{Time}", "import web/iyi_web/router::{RouteHandler}",
-   "import web/iyi_web/harness::*", "import web/iyi_web/handler::{chain}", "import web/iyi_web/session::{SessionHandler}",
-   "import kurt/model::*", "import kurt/controllers::{sign_in, sign_out}", "import app/models::*", "import app/routes::*",
-   "import kurt/mailers::{deliveries, clear_deliveries, Message}", "import app/mailers::*",
-   "import kurt/jobs::{enqueued_jobs, failed_jobs, clear_jobs, make_jobs_due}", "import app/jobs::*",
-   "import app/fixtures::*"]
+   "import web/iyi_web/harness::*", "import web/iyi_web/handler::{chain}", "import web/iyi_web/session::{SessionHandler}"] + model_imports +
+    ["import kurt/controllers/authentication::{sign_in, sign_out}", "import app/models::*", "import app/routes::*",
+     "import kurt/mailers::{deliveries, clear_deliveries, Message}", "import app/mailers::*",
+     "import kurt/jobs::{enqueued_jobs, failed_jobs, clear_jobs, make_jobs_due}", "import app/jobs::*",
+     "import app/fixtures::*"]
 end
 
 # What follows it on the same line is line *line* of *path*, for errors and
@@ -561,7 +574,7 @@ end
 # table; a set with no model (a join table) gets no function.
 pub def fixtures_module(sets : Array(FixtureSet), models : Array(Tuple(String, String)), dir : String = "test/fixtures", schema_path : String = "db/schema.json") : String
   out = "# Written by kurt from test/fixtures; edit those, not this.\nmodule app/fixtures\n\n"
-  out += "import std/file\nimport kurt/model::*\nimport app/models::*\n"
+  out += "import std/file\nimport kurt/model/errors\nimport app/models::*\n"
   out += "import db/db/errors::{DBError}\nimport kurt/datasource::{database, postgres?}\n"
   out += "import kurt/schema::{Table, parse}\nimport kurt/fixtures::{reload_fixtures}\n\n"
   unless sets.empty?
@@ -582,7 +595,7 @@ pub def fixtures_module(sets : Array(FixtureSet), models : Array(Tuple(String, S
     out += "       end\n"
     out += "  case found = " + name + ".find(id)\n"
     out += "  in " + name + " then found\n"
-    out += "  in ::Kurt::Model::NotFound, ::Db::Errors::DBError then raise " + set.table + "_fixture_gone(label, found.message)\n"
+    out += "  in ::Kurt::Model::Errors::NotFound, ::Db::Errors::DBError then raise " + set.table + "_fixture_gone(label, found.message)\n"
     out += "  end\nend\n\n"
     out += "def " + set.table + "_fixture_gone(label : Symbol, why : String) : String\n"
     out += "  \"" + set.table + "(\" + label.inspect + \"): \" + why + \" (a test deleted it?)\"\nend\n\n"
@@ -593,7 +606,7 @@ end
 # db/seeds.iyi, as a program: its lines run in a function, so `!` hands an
 # error up, and the command says what failed.
 pub def seeds_module(source : Source) : String
-  imports = ["import std/text", "import std/time::{Time}", "import db/db/errors::{DBError}", "import kurt/model::*", "import app/models::*"]
+  imports = ["import std/text", "import std/time::{Time}", "import db/db/errors::{DBError}"] + model_imports + ["import app/models::*"]
   body = header("seeds", imports, [source])
   body += "def __kurt_seed : Nil | DBError | Invalid | NotFound\n"
   body += pragma(source.path, 1) + split_imports(source.text)[1].join("\n") + "\n  nil\nend\n\n"

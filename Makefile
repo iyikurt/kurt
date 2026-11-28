@@ -14,7 +14,7 @@ ifeq ($(OS),Windows_NT)
 # puts sqlite3.lib where iyi links from. iyi writes bin/kurt.exe.
 WINDOWS = powershell -NoProfile -ExecutionPolicy Bypass -File script/windows.ps1
 
-bin/kurt.exe: cmd/kurt.iyi $(wildcard *.iyi)
+bin/kurt.exe: cmd/kurt.iyi $(wildcard *.iyi cmd/kurt/*.iyi)
 	@$(WINDOWS) build "$(IYI)"
 	$(IYI) build cmd/kurt.iyi -o bin/kurt
 
@@ -23,7 +23,7 @@ install: bin/kurt.exe
 else
 PREFIX ?= $(HOME)/.local
 
-bin/kurt: cmd/kurt.iyi $(wildcard *.iyi)
+bin/kurt: cmd/kurt.iyi $(wildcard *.iyi cmd/kurt/*.iyi)
 	@mkdir -p bin
 	$(IYI) build cmd/kurt.iyi -o bin/kurt
 
@@ -39,10 +39,11 @@ test:
 	DATABASE_URL="sqlite3:%3Amemory%3A?max_pool_size=1" $(IYI) test -p 1
 
 test-pg:
-	DATABASE_URL="$(PG_URL)" $(IYI) run test/model_test.iyi
+	DATABASE_URL="$(PG_URL)" $(IYI) run test/model/record_test.iyi
+	DATABASE_URL="$(PG_URL)" $(IYI) run test/model/querying_test.iyi
 	DATABASE_URL="$(PG_URL)" $(IYI) run test/fixtures_test.iyi
 	DATABASE_URL="$(PG_URL)" $(IYI) run test/authentication_test.iyi
-	DATABASE_URL="$(PG_URL)" $(IYI) run test/app/jobs/jobs_test.iyi
-	DATABASE_URL="$(PG_URL)" $(IYI) run test/app/controllers/storage_test.iyi
+	DATABASE_URL="$(PG_URL)" $(IYI) run test/jobs/jobs_test.iyi
+	DATABASE_URL="$(PG_URL)" $(IYI) run test/controllers/storage_test.iyi
 
 .PHONY: install test test-pg

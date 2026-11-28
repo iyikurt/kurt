@@ -1,0 +1,137 @@
+# The routing macros: config/routes.iyi's `resources`, `namespace`, `root`
+# and `get`/`post`/..., each a route that builds the controller and runs
+# its filters, then the action; and `routes_table`, what `kurt routes`
+# prints.
+module controllers/routing
+
+import std/text
+import web/iyi_web/router::{Router}
+import controllers/filters::{dispatch}
+
+# What the routing macros expand to names these.
+pub import controllers/filters
+pub import inflector
+
+# The routing macros below are written inside a function that has a local
+# `router` (config/routes.iyi is compiled into one), and add to it.
+
+# The seven routes of a resource, each to the action of the same name:
+#
+#   GET    /posts           index
+#   GET    /posts/new       new
+#   POST   /posts           create
+#   GET    /posts/:id       show
+#   GET    /posts/:id/edit  edit
+#   PATCH  /posts/:id       update   (also PUT, and POST with _method)
+#   DELETE /posts/:id       destroy  (also POST /posts/:id/delete)
+#
+# `only: [:index, :show]` or `except: [:destroy]` registers fewer. An
+# action the controller does not define is not registered either, so a
+# controller with only `index` and `show` needs no `only:`.
+#
+# A block nests resources under one of these:
+#
+#   resources "posts", PostsController do
+#     resources "comments", CommentsController     # /posts/:post_id/comments
+#   end
+#
+# The nested controller reads `params[:post_id]`; `param: :author_id` names
+# it otherwise.
+pub macro resources(name, controller, only = nil, except = nil, param = nil, &block)
+  {% all = ["index", "new", "create", "show", "edit", "update", "destroy"] %}
+  {% chosen = only ? only.map(&.id.stringify) : all %}
+  {% if except %}
+    {% chosen = chosen.reject { |a| except.map(&.id.stringify).includes?(a) } %}
+  {% end %}
+  {% klass = controller.resolve %}
+  {% chosen = chosen.select { |a| klass.has_method?(a) } %}
+  {% base = "/" + name.id.stringify %}
+  {% if chosen.includes?("index") %}
+    ::Kurt::Controllers::Routing.action router, :get, {{ base }}, {{ controller }}, :index
+  {% end %}
+  {% if chosen.includes?("new") %}
+    ::Kurt::Controllers::Routing.action router, :get, {{ base + "/new" }}, {{ controller }}, :new
+  {% end %}
+  {% if chosen.includes?("create") %}
+    ::Kurt::Controllers::Routing.action router, :post, {{ base }}, {{ controller }}, :create
+  {% end %}
+  {% if chosen.includes?("show") %}
+    ::Kurt::Controllers::Routing.action router, :get, {{ base + "/:id" }}, {{ controller }}, :show
+  {% end %}
+  {% if chosen.includes?("edit") %}
+    ::Kurt::Controllers::Routing.action router, :get, {{ base + "/:id/edit" }}, {{ controller }}, :edit
+  {% end %}
+  {% if chosen.includes?("update") %}
+    {% for verb in ["patch", "put", "post"] %}
+      ::Kurt::Controllers::Routing.action router, {{ verb.id.symbolize }}, {{ base + "/:id" }}, {{ controller }}, :update
+    {% end %}
+  {% end %}
+  {% if chosen.includes?("destroy") %}
+    ::Kurt::Controllers::Routing.action router, :delete, {{ base + "/:id" }}, {{ controller }}, :destroy
+    ::Kurt::Controllers::Routing.action router, :post, {{ base + "/:id/delete" }}, {{ controller }}, :destroy
+  {% end %}
+  {% if block %}
+    # The parent's id parameter: `post_id` under /posts, `person_id` under
+    # /people, singular as the inflector makes it.
+    router.namespace({% if param %}{{ base + "/:" + param.id.stringify }}{% else %}{{ base + "/:" }} + ::Kurt::Inflector.singularize({{ name.id.stringify }}) + "_id"{% end %}) do |router|
+      {{ block.body }}
+    end
+  {% end %}
+end
+
+# Routes under a path: `namespace "admin" do resources "users", AdminUsersController end`
+# is /admin/users. The controllers are named as any other.
+pub macro namespace(name, &block)
+  router.namespace({{ "/" + name.id.stringify }}) do |router|
+    {{ block.body }}
+  end
+end
+
+# `root HomeController, :index` is `GET /`.
+pub macro root(controller, action)
+  ::Kurt::Controllers::Routing.action router, :get, "/", {{ controller }}, {{ action }}
+end
+
+# One route to one action: `get "/about", PagesController, :about`.
+pub macro get(path, controller, action)
+  ::Kurt::Controllers::Routing.action router, :get, {{ path }}, {{ controller }}, {{ action }}
+end
+
+pub macro post(path, controller, action)
+  ::Kurt::Controllers::Routing.action router, :post, {{ path }}, {{ controller }}, {{ action }}
+end
+
+pub macro put(path, controller, action)
+  ::Kurt::Controllers::Routing.action router, :put, {{ path }}, {{ controller }}, {{ action }}
+end
+
+pub macro patch(path, controller, action)
+  ::Kurt::Controllers::Routing.action router, :patch, {{ path }}, {{ controller }}, {{ action }}
+end
+
+pub macro delete(path, controller, action)
+  ::Kurt::Controllers::Routing.action router, :delete, {{ path }}, {{ controller }}, {{ action }}
+end
+
+# What every routing macro expands to: a route on *router* that builds the
+# controller for the request, runs its filters, then the action.
+#
+# The route's summary names its action, which `kurt routes` prints (and the
+# OpenAPI document shows, when an application asks for one).
+pub macro action(router, verb, path, controller, name)
+  {{ router }}.{{ verb.id }} {{ path }}, summary: {{ controller.stringify + "#" + name.id.stringify }} do |env|
+    ::Kurt::Controllers::Filters.dispatch({{ controller }}.new(env, {{ name.id.stringify }})) { |c| c.{{ name.id }} }
+  end
+end
+
+# What `kurt routes` prints: each route's verb, full path and action.
+pub def routes_table(router : Router) : String
+  rows = router.route_docs.map { |pair| {pair[1].method, pair[0], pair[1].summary || ""} }
+  return "No routes: config/routes.iyi adds them.\n" if rows.empty?
+  verb_width = (rows.map { |r| r[0].size } + ["Verb".size]).max
+  path_width = (rows.map { |r| r[1].size } + ["Path".size]).max
+  line = ->(verb : String, path : String, target : String) { "  " + verb.ljust(verb_width) + "  " + path.ljust(path_width) + "  " + target }
+  out = [line.call("Verb", "Path", "Controller#Action")]
+  rows.each { |r| out << line.call(r[0], r[1], r[2]) }
+  out.join("\n") + "\n"
+end

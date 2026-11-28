@@ -1,4 +1,4 @@
-module test/app/controllers/authentication_helpers_test
+module test/controllers/authentication_helpers_test
 
 import std/text
 import std/time::{Time}
@@ -8,9 +8,20 @@ import web/iyi_web/harness::*
 import web/iyi_web/handler::{chain}
 import web/iyi_web/session::{SessionHandler}
 import datasource::{database}
-import model::*
+import model/errors::*
+import model/transactions::*
+import model/querying::*
+import model/validations::*
+import model/record::*
+import model/associations::*
 import authentication::*
-import controllers::*
+import controllers/errors::*
+import controllers/controller::*
+import controllers/filters::*
+import controllers/rendering::*
+import controllers/routing::*
+import controllers/authentication::*
+import controllers/error_pages::*
 
 class User
   property email : String

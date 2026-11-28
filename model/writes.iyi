@@ -1,0 +1,105 @@
+# The writes `derive model` calls: they run in the model's own module, so
+# every database write goes through here. And bulk writes, many rows in one
+# statement, without models, validations or callbacks.
+module model/writes
+
+import std/text
+import std/time::{Time}
+import db/db/errors::{DBError}
+import db/db/value::{DBValue}
+import datasource::{placeholders}
+import model/transactions::{Transaction, session_for}
+
+# INSERT ... RETURNING id: the new row's id.
+pub def insert_row(table : String, names : Array(String), values : Array(DBValue), on : Transaction? = nil) : Int64 | DBError
+  marks = names.map { |_| "?" }
+  sql = placeholders("INSERT INTO " + table + " (" + names.join(", ") + ") VALUES (" + marks.join(", ") + ") RETURNING id")
+  session_for(on).query_one(sql, args: values, as: Int64)
+end
+
+pub def update_row(table : String, names : Array(String), values : Array(DBValue), id : Int64, on : Transaction? = nil) : Int64 | DBError
+  sets = names.map { |name| name + " = ?" }
+  args = values.dup
+  args << id
+  write_rows("UPDATE " + table + " SET " + sets.join(", ") + " WHERE id = ?", args, on)
+end
+
+pub def delete_row(table : String, id : Int64, on : Transaction? = nil) : Int64 | DBError
+  args = [] of DBValue
+  args << id
+  write_rows("DELETE FROM " + table + " WHERE id = ?", args, on)
+end
+
+pub def increment_column(table : String, column : String, by : Int64, id : Int64, on : Transaction? = nil) : Int64 | DBError
+  args = [] of DBValue
+  args << by
+  args << id
+  write_rows("UPDATE " + table + " SET " + column + " = " + column + " + ? WHERE id = ?", args, on)
+end
+
+# The columns and values of *rows* (named tuples of one shape, or hashes
+# with the same keys), with `created_at` and `updated_at` filled when the
+# table has them and the rows do not.
+def bulk_rows(rows : Array(R), columns : Array(String)) : Tuple(Array(String), Array(DBValue)) | DBError forall R
+  names = [] of String
+  values = [] of DBValue
+  {% if R <= NamedTuple %}
+    {% for key in R.keys %}
+      names << {{ key.stringify }}
+    {% end %}
+  {% else %}
+    rows[0].each_key { |key| names << key }
+  {% end %}
+  names.each do |name|
+    return DBError.new("insert_all: no column " + name) unless columns.includes?(name) || name == "id"
+  end
+  stamps = ["created_at", "updated_at"].select { |c| columns.includes?(c) && !names.includes?(c) }
+  now = Time.utc
+  rows.each do |row|
+    {% if R <= NamedTuple %}
+      {% for key in R.keys %}
+        values << row[{{ key.symbolize }}].as(DBValue)
+      {% end %}
+    {% else %}
+      return DBError.new("insert_all: every row needs the same keys as the first") unless row.size == names.size
+      names.each do |name|
+        return DBError.new("insert_all: a row has no " + name) unless row.has_key?(name)
+        values << row[name].as(DBValue)
+      end
+    {% end %}
+    stamps.each { |_| values << now }
+  end
+  {names + stamps, values}
+end
+
+# INSERT ... VALUES (...), (...) RETURNING id: the ids of the rows written.
+# *conflict* is the ON CONFLICT clause, or "".
+def bulk_write(table : String, names : Array(String), values : Array(DBValue), conflict : String, on : Transaction?) : Array(Int64) | DBError
+  marks = "(" + names.map { |_| "?" }.join(", ") + ")"
+  count = names.empty? ? 0 : values.size // names.size
+  sql = "INSERT INTO " + table + " (" + names.join(", ") + ") VALUES " + (Array.new(count) { marks }).join(", ") + conflict + " RETURNING id"
+  session_for(on).query_all(placeholders(sql), args: values, as: Int64)
+end
+
+pub def insert_all(table : String, columns : Array(String), rows : Array(R), skip_duplicates : Bool, on : Transaction?) : Array(Int64) | DBError forall R
+  return [] of Int64 if rows.empty?
+  names, values = bulk_rows(rows, columns)!
+  bulk_write(table, names, values, skip_duplicates ? " ON CONFLICT DO NOTHING" : "", on)
+end
+
+pub def upsert_all(table : String, columns : Array(String), rows : Array(R), unique_by : Array(String), on : Transaction?) : Array(Int64) | DBError forall R
+  return [] of Int64 if rows.empty?
+  names, values = bulk_rows(rows, columns)!
+  unique_by.each do |key|
+    return DBError.new("upsert_all: unique_by " + key + " is not among the rows' columns") unless names.includes?(key)
+  end
+  # A row that is there already keeps its id and created_at, and takes the rest.
+  changed = names.reject { |n| unique_by.includes?(n) || n == "id" || n == "created_at" }
+  action = changed.empty? ? " DO NOTHING" : " DO UPDATE SET " + changed.map { |n| n + " = excluded." + n }.join(", ")
+  bulk_write(table, names, values, " ON CONFLICT (" + unique_by.join(", ") + ")" + action, on)
+end
+
+# An UPDATE or DELETE, in *on* when there is one; how many rows it touched.
+def write_rows(sql : String, args : Array(DBValue), on : Transaction?) : Int64 | DBError
+  session_for(on).exec(placeholders(sql), args: args)!.rows_affected
+end

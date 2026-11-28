@@ -1,0 +1,156 @@
+# The pages an error an action hands up becomes (NotFound -> 404, Invalid
+# -> 422, Unauthorized -> the login page, Forbidden -> 403, DBError and
+# DeliveryError -> 503), GET /up, and `kurt dev`'s live reload.
+module controllers/error_pages
+
+import std/text
+import std/html::{HTML}
+import db/db/errors::{DBError}
+import web/iyi_web/context::{Context}
+import web/iyi_web/router::{Router}
+import web/iyi_web/log::{StdoutLogger}
+import model/errors::{NotFound, Invalid}
+import mailers::{DeliveryError}
+import datasource::{database}
+import controllers/errors::{Unauthorized, Forbidden, TooManyRequests}
+import json_writer
+
+LOG = StdoutLogger.new
+
+LIVE_RELOAD = !(Program.env("KURT_LIVE_RELOAD") || "").empty?
+
+LIVE_RELOAD_SCRIPT = <<-HTML
+<script>
+(function () {
+  var boot = null;
+  function listen() {
+    var events = new EventSource("/__kurt/live");
+    events.addEventListener("boot", function (event) {
+      if (boot !== null && boot !== event.data) { location.reload(); }
+      boot = event.data;
+    });
+    events.onerror = function () { events.close(); setTimeout(listen, 300); };
+  }
+  listen();
+})();
+</script>
+HTML
+
+# The page script `kurt dev` reloads pages with; "" unless it started this
+# server (KURT_LIVE_RELOAD).
+pub def live_reload_tag : String
+  LIVE_RELOAD ? LIVE_RELOAD_SCRIPT : ""
+end
+
+pub def live_reload? : Bool
+  LIVE_RELOAD
+end
+
+def escape(text : String) : String
+  HTML.escape(text)
+end
+
+# The request asked for JSON: an Accept header naming it, a JSON body, or
+# a path ending in `.json`. The error pages answer such a request in JSON.
+pub def json_request?(env : Context) : Bool
+  accept = env.request.headers["Accept"]? || ""
+  type = env.request.headers["Content-Type"]? || ""
+  accept.includes?("application/json") || type.includes?("application/json") || env.request.path.ends_with?(".json")
+end
+
+def page(title : String, body : String) : String
+  "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>" + escape(title) +
+    "</title></head><body style=\"font-family: system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem\">" +
+    body + "</body></html>"
+end
+
+# The default answers for the errors actions hand up. Register the
+# application's own pages for a type before calling this: pages are tried
+# in the order they were registered.
+pub def install_error_pages(router : Router, login_path : String = "/users/sign_in") : Nil
+  install_health_check(router)
+  router.error NotFound do |env, err|
+    env.response.status_code = 404
+    if json_request?(env)
+      env.response.content_type = "application/json"
+      %({"error":"not found"})
+    else
+      page("Not found", "<h1>Not found</h1><p>" + escape(err.message) + "</p>")
+    end
+  end
+
+  router.error Invalid do |env, err|
+    env.response.status_code = 422
+    if json_request?(env)
+      env.response.content_type = "application/json"
+      ::Kurt::JsonWriter.generate({"errors" => err.errors.full_messages})
+    else
+      list = err.errors.full_messages.map { |m| "<li>" + escape(m) + "</li>" }.join
+      page("Invalid", "<h1>" + escape(err.model) + " could not be saved</h1><ul>" + list + "</ul>")
+    end
+  end
+
+  router.error Unauthorized do |env, err|
+    if json_request?(env)
+      env.response.status_code = 401
+      env.response.content_type = "application/json"
+      %({"error":"unauthorized"})
+    else
+      env.redirect(err.location || login_path, 302)
+      ""
+    end
+  end
+
+  router.error TooManyRequests do |env, err|
+    env.response.status_code = 429
+    env.response.headers["Retry-After"] = "60"
+    if json_request?(env)
+      env.response.content_type = "application/json"
+      %({"error":"too many requests"})
+    else
+      page("Too many requests", "<h1>Too many requests</h1><p>" + escape(err.message) + "</p>")
+    end
+  end
+
+  router.error Forbidden do |env, err|
+    env.response.status_code = 403
+    page("Forbidden", "<h1>Forbidden</h1><p>" + escape(err.message) + "</p>")
+  end
+
+  router.error DeliveryError do |env, err|
+    LOG.write("mail not sent: " + err.message)
+    env.response.status_code = 503
+    if json_request?(env)
+      env.response.content_type = "application/json"
+      %({"error":"mail could not be sent"})
+    else
+      page("Unavailable", "<h1>Mail could not be sent</h1><p>Please try again shortly.</p>")
+    end
+  end
+
+  router.error DBError do |env, err|
+    LOG.write("database error: " + (err.message.empty? ? err.class.to_s : err.message))
+    env.response.status_code = 503
+    if json_request?(env)
+      env.response.content_type = "application/json"
+      %({"error":"database unavailable"})
+    else
+      page("Unavailable", "<h1>Service unavailable</h1><p>Please try again shortly.</p>")
+    end
+  end
+  nil
+end
+
+# GET /up, for load balancers and deploy tools: 200 "OK"
+# when the application is up and its database answers, 503 when not.
+pub def install_health_check(router : Router, path : String = "/up") : Nil
+  router.get path, summary: "health check" do |env|
+    env.response.content_type = "text/plain"
+    if database.scalar("SELECT 1").is_a?(DBError)
+      env.response.status_code = 503
+      "database unavailable\n"
+    else
+      "OK\n"
+    end
+  end
+end

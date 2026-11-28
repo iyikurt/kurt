@@ -1,0 +1,47 @@
+# Transactions. The transaction is handed on explicitly, `on: tx`, and not
+# kept somewhere ambient: a server runs many requests at once, and a query
+# that found "the current transaction" by itself could land in another
+# request's.
+#
+#   Post.transaction do |tx|
+#     post.save(on: tx)!
+#     Comment.where(post_id: post.id).on(tx).delete_all!
+#   end
+#
+# The block's error rolls everything back and is answered; so does leaving
+# the block early (`!`). Otherwise it commits and answers the block's value.
+module model/transactions
+
+import db/db/core
+import db/db/errors::{DBError}
+import datasource::{database}
+
+pub class Transaction
+  getter inner : ::Db::Core::Transaction
+
+  def initialize(@inner : ::Db::Core::Transaction)
+  end
+
+  def connection : ::Db::Core::Connection
+    @inner.connection
+  end
+end
+
+# Where a statement runs: the transaction's connection when there is one,
+# the pool when not.
+pub def session_for(on : Transaction?) : ::Db::Core::Connection | ::Db::Core::Database
+  if tx = on
+    tx.connection
+  else
+    database
+  end
+end
+
+# A transaction of its own, or one nested in *on* (a savepoint).
+pub def transaction(on : Transaction? = nil, & : Transaction -> T) : T | Nil | DBError forall T
+  if outer = on
+    outer.inner.transaction { |tx| yield Transaction.new(tx) }
+  else
+    database.transaction { |tx| yield Transaction.new(tx) }
+  end
+end

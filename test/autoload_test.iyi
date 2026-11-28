@@ -30,7 +30,8 @@ assert plain_lines(plain) == ["pub class PostsController < ApplicationController
 # modules: header with the kind's imports and the file's own, then the code
 models = models_module([model, Source.new("/app/models/tag.iyi", "import std/json::{JSON}\nclass Tag < ApplicationRecord\nend\n")])
 assert models.includes?("module app/models\n")
-assert models.includes?("import kurt/model::*\n")
+assert models.includes?("import kurt/model/record::*\n")
+assert models.includes?("import kurt/model/associations::*\n")
 assert models.includes?("import std/json::{JSON}\n")
 assert models.includes?(%(#<loc:"/app/models/post.iyi",1,1>pub class Post))
 

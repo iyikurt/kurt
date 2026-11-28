@@ -1,0 +1,108 @@
+# `render` and `render_file` in an action, `form_with` in a template, and
+# `form_style` in ApplicationController.
+module controllers/rendering
+
+import std/text
+
+# What the macros expand to names these.
+pub import web/iyi_web/templates
+pub import helpers
+
+# Renders `app/views/<name>.eiy` inside `app/views/layouts/application.eiy`,
+# from an action in `app/controllers/`: `render "posts/index"`.
+# `layout: "admin"` picks `layouts/admin.eiy`, `layout: false` none, and
+# `status: 422` sets the response's status: `render "posts/edit", status: 422`.
+# A name ending in `.eiy` is a path relative to the calling file, which is
+# how a template renders a partial: `<%= render "_form.eiy" %>`.
+#
+# A partial takes locals and collections:
+#
+#   <%= render "_form.eiy", post: @post %>             # `post` in the partial
+#   <%= render "_post.eiy", collection: @posts %>      # once per post, as `post`
+pub macro render(name, layout = "application", status = nil, collection = nil, **locals)
+  {% if name.is_a?(StringLiteral) && name.ends_with?(".eiy") %}
+    {% if collection %}
+      {% item = name.split("/").last.gsub(/^_/, "").gsub(/\.eiy$/, "") %}
+      begin
+        __kurt_html = String.build do |__kurt_io|
+          {{ collection }}.each do |{{ item.id }}|
+            {% for key, value in locals %}
+              {{ key.id }} = {{ value }}
+            {% end %}
+            __kurt_io << ::IyiWeb::Templates.render({{ name }}).to_s
+          end
+        end
+        ::IyiWeb::Templates::SafeHTML.new(__kurt_html)
+      end
+    {% elsif locals.empty? %}
+      ::IyiWeb::Templates.render({{ name }})
+    {% else %}
+      begin
+        {% for key, value in locals %}
+          {{ key.id }} = {{ value }}
+        {% end %}
+        ::IyiWeb::Templates.render({{ name }})
+      end
+    {% end %}
+  {% else %}
+    begin
+      {% if status %}
+        self.status({{ status }})
+      {% end %}
+      {% if layout == false %}
+        ::IyiWeb::Templates.render({{ "../views/" + name + ".eiy" }})
+      {% else %}
+        ::IyiWeb::Templates.render({{ "../views/" + name + ".eiy" }}, {{ "../views/layouts/" + layout + ".eiy" }})
+      {% end %}
+    end
+  {% end %}
+end
+
+# Renders a view and a layout given by absolute paths: what the
+# authentication controllers `kurt` writes into its build use, since their
+# views are the application's when it has copies and Kurt's otherwise.
+pub macro render_file(view, layout = nil, status = nil)
+  begin
+    {% if status %}
+      self.status({{ status }})
+    {% end %}
+    {% if layout %}
+      ::IyiWeb::Templates.render({{ view }}, {{ layout }})
+    {% else %}
+      ::IyiWeb::Templates.render({{ view }})
+    {% end %}
+  end
+end
+
+# A form in a template's `<% %>` tag:
+#
+#   <% form_with model: @post do |f| %>
+#     <%= f.label :title %>
+#     <%= f.text_field :title %>
+#     <%= f.submit %>
+#   <% end %>
+#
+# `model:` gives the fields their names (`post[title]`), values and errors,
+# and the form its path: `/posts` with POST for a new record, `/posts/7`
+# with `_method=patch` for a saved one. `url:` and `method:` say otherwise;
+# without a model, `url:` is the path and `scope:` the fields' prefix, if
+# any. `class:` is the form's class, `multipart: true` lets it send files,
+# and other attributes go on the tag (`data_turbo: false`). The CSRF field
+# is always in it.
+pub macro form_with(model = nil, url = nil, method = nil, scope = nil, multipart = false, **attrs, &block)
+  {% f = block.args.empty? ? "__kurt_form".id : block.args[0] %}
+  {% klass = attrs[:class] %}
+  {{ f }} = __kurt_form_builder({{ model }}, {{ url }}, {{ method }}, {{ scope }}, {{ klass }}, {{ multipart }}, ::Kurt::Helpers.attributes_html({% for key, value in attrs %}{% if key.stringify != "class" %}{{ key }}: {{ value }}, {% end %}{% end %}))
+  __iyi_web_io__.output({{ f }}.open_tag)
+  {{ block.body }}
+  __iyi_web_io__.output({{ f }}.close_tag)
+end
+
+# `form_style :daisyui` in ApplicationController: the classes `form_with`
+# gives fields (daisyUI's `input`, `select`, `btn`, and `input-error` on a
+# field that did not validate).
+pub macro form_style(style)
+  def form_style : String
+    {{ style.id.stringify }}
+  end
+end

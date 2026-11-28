@@ -1,0 +1,79 @@
+# What an action or a filter hands up to stop: answered as a response by
+# `install_error_pages` (controllers/error_pages.iyi).
+module controllers/errors
+
+import db/db/errors::{DBError}
+import web/iyi_web/status::{HttpError}
+import model/errors::{NotFound}
+
+# Halt names these.
+pub import db/db/errors
+pub import model/errors
+
+# The visitor must sign in first. A page sends them to the sign-in page
+# (*location*, or the one `install_error_pages` names); a JSON request gets
+# 401.
+pub class Unauthorized
+  getter message : String
+  getter location : String?
+
+  def initialize(@message : String = "sign in first", @location : String? = nil)
+  end
+end
+
+impl Error for Unauthorized
+  def message : String
+    @message
+  end
+end
+
+impl HttpError for Unauthorized
+  def status : Int32
+    401
+  end
+end
+
+# Signed in, but not allowed to.
+pub class Forbidden
+  getter message : String
+
+  def initialize(@message : String = "not allowed")
+  end
+end
+
+impl Error for Forbidden
+  def message : String
+    @message
+  end
+end
+
+impl HttpError for Forbidden
+  def status : Int32
+    403
+  end
+end
+
+# Too many requests from one client: 429. Sign-in forms answer it past
+# their rate limit.
+pub class TooManyRequests
+  getter message : String
+
+  def initialize(@message : String = "too many requests; try again in a minute")
+  end
+end
+
+impl Error for TooManyRequests
+  def message : String
+    @message
+  end
+end
+
+impl HttpError for TooManyRequests
+  def status : Int32
+    429
+  end
+end
+
+# What a filter answers to stop the action: nil lets it run. A DBError is
+# one too, so a filter may hand up what `Post.find(...)!` hands it.
+pub alias Halt = Unauthorized | Forbidden | NotFound | TooManyRequests | DBError

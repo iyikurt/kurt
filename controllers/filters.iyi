@@ -1,0 +1,69 @@
+# Filters: `before_action` and `skip_before_action` in a controller's
+# body, and `dispatch`, which runs them before the action.
+module controllers/filters
+
+import controllers/errors::{Halt}
+
+# What the filter macros expand to names these.
+pub import controllers/errors
+
+# Builds a controller for one request and runs its filters, then the action
+# the block calls. What `resources` and `route` expand to.
+pub def dispatch(controller : C, & : C -> R) : R | Halt forall C, R
+  if failure = controller.before_action(controller.action)
+    failure
+  else
+    yield controller
+  end
+end
+
+# A filter: `before_action :require_login, except: [:index, :show]` runs
+# `require_login` before every action, or only the ones `only:` names, or
+# all but the ones `except:` names. Filters run in the order they are
+# written, a parent class's first. A filter stops the action by answering a
+# Halt (what `Post.find(...)!` hands up when the record is missing); any
+# other answer, an assigned record or nil, lets it run, so a filter needs no
+# return type:
+#
+#   private def set_post
+#     @post = Post.find(params[:id])!
+#   end
+pub macro before_action(name, only = nil, except = nil)
+  def before_action(action : String) : ::Kurt::Controllers::Errors::Halt?
+    {% if @type.methods.any? { |m| m.name == "before_action" } %}
+      earlier = previous_def
+    {% else %}
+      earlier = super
+    {% end %}
+    return earlier if earlier
+    {% if only %}
+      return nil unless {{ only.map(&.id.stringify) }}.includes?(action)
+    {% end %}
+    {% if except %}
+      return nil if {{ except.map(&.id.stringify) }}.includes?(action)
+    {% end %}
+    return nil if __kurt_skip?({{ name.id.stringify.gsub(/!$/, "") }}, action)
+    answer = {{ name.id }}
+    answer.is_a?(::Kurt::Controllers::Errors::Halt) ? answer : nil
+  end
+end
+
+# Leaves out a filter a parent class set, for every action or only some:
+# `skip_before_action :authenticate_user!, only: [:new, :create]`.
+pub macro skip_before_action(name, only = nil, except = nil)
+  def __kurt_skip?(filter : String, action : String) : Bool
+    {% if @type.methods.any? { |m| m.name == "__kurt_skip?" } %}
+      return true if previous_def
+    {% else %}
+      return true if super
+    {% end %}
+    return false unless filter == {{ name.id.stringify.gsub(/!$/, "") }}
+    {% if only %}
+      {{ only.map(&.id.stringify) }}.includes?(action)
+    {% elsif except %}
+      !{{ except.map(&.id.stringify) }}.includes?(action)
+    {% else %}
+      true
+    {% end %}
+  end
+end

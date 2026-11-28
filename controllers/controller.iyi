@@ -1,0 +1,253 @@
+# Controllers: a class per resource, an instance per request, an action per
+# route. Built on iyi-web: the routing macros register ordinary iyi-web
+# routes, and the errors an action hands up with `!` become responses in one
+# place, `install_error_pages` (NotFound -> 404, Invalid -> 422,
+# Unauthorized -> the login page, Forbidden -> 403, DBError and
+# DeliveryError -> 503).
+#
+#   class PostsController < ApplicationController
+#     before_action :require_login, except: [:index, :show]
+#
+#     def index
+#       posts = Post.order_desc(:id).all!
+#       render "posts/index"                       # app/views/posts/index.eiy
+#     end
+#
+#     def show
+#       post = Post.find(params[:id])!              # NotFound -> 404
+#       render "posts/show"
+#     end
+#   end
+#
+# config/routes.iyi:
+#
+#   root HomeController, :index
+#   resources "posts", PostsController
+#   get "/about", PagesController, :about
+module controllers/controller
+
+import std/text
+import std/html::{HTML}
+import db/db/value
+import web/iyi_web/context::{Context}
+import web/iyi_web/session::{Session, session}
+import web/iyi_web/csrf::{csrf_tag, csrf_token}
+import web/iyi_web/templates::{SafeHTML}
+import strong_parameters::{Parameters}
+import helpers::{attributes_html}
+import forms::{FormBuilder, form_values}
+import inflector
+import json_writer
+import controllers/errors::{Halt}
+import controllers/error_pages
+
+pub import web/iyi_web/context
+pub import web/iyi_web/templates
+pub import strong_parameters
+pub import helpers
+pub import forms
+pub import storage
+pub import controllers/errors
+
+pub class Controller
+  getter env : Context
+  getter action : String
+  @params : Parameters? = nil
+
+  def initialize(@env : Context, @action : String = "")
+  end
+
+  # Runs before every action; answer a Halt to stop it. `before_action`
+  # writes this from its arguments, and a controller may write it by hand,
+  # calling `super` first.
+  def before_action(action : String) : Halt?
+    nil
+  end
+
+  # The query string, the form body and the path's parameters, in one
+  # place, a path parameter first, then the body:
+  #
+  #   Post.find(params[:id])                   # "" when missing
+  #   params[:q]?                              # nil when missing
+  #   params.require(:post).permit(:title)     # strong parameters
+  def params : Parameters
+    if built = @params
+      return built
+    end
+    values = {} of String => String
+    @env.params.query.each { |key, value| values[key] = value }
+    @env.params.body.each { |key, value| values[key] = value }
+    @env.params.url.each { |key, value| values[key] = value }
+    built = Parameters.new(values)
+    @params = built
+    built
+  end
+
+  # Ends the action with a redirect: 303 after a form, so the browser
+  # follows it with a GET. `notice:` and `alert:` leave a flash message for
+  # the next page: `redirect_to path_to(post), notice: "Post was created."`.
+  def redirect_to(path : String, status : Int32 = 303, notice : String? = nil, alert : String? = nil) : Nil
+    if message = notice
+      flash("notice", message)
+    end
+    if message = alert
+      flash("alert", message)
+    end
+    @env.redirect(path, status)
+    nil
+  end
+
+  def status(code : Int32) : Nil
+    @env.response.status_code = code
+    nil
+  end
+
+  # The request asked for JSON: an Accept header naming it, a JSON body, or
+  # a path ending in `.json`.
+  def wants_json? : Bool
+    ::Kurt::Controllers::ErrorPages.json_request?(@env)
+  end
+
+  # Writes *data* as JSON: the text `JSON.to_json` writes, built without
+  # its per-key bookkeeping (json_writer.iyi).
+  def json(data : T) : Nil forall T
+    @env.json(::Kurt::JsonWriter.generate(data))
+    nil
+  end
+
+  # The request's session. Panics when no SessionHandler ran; the
+  # application's entry file installs one.
+  def session : Session
+    ::IyiWeb::Session.session(@env)
+  end
+
+  # The session, or nil when no SessionHandler ran (a test that dispatches
+  # to the routes alone).
+  def session? : Session?
+    @env.get?("iyi_web.session", Session)
+  end
+
+  # A message for the next page: `flash("notice", "Post created")`. Kept
+  # in the session; without one it is dropped.
+  def flash(kind : String, message : String) : Nil
+    if store = session?
+      store["flash_" + kind] = message
+    end
+    nil
+  end
+
+  # The message left for this page, read once.
+  def flash?(kind : String) : String?
+    store = session?
+    return nil if store.nil?
+    key = "flash_" + kind
+    message = store[key]?
+    store.delete(key) if message
+    message
+  end
+
+  # The hidden form field CSRFHandler checks. Print it with `raw(...)`.
+  # Empty when no CSRFHandler (and so no session) is installed.
+  def csrf_field : String
+    session?.nil? ? "" : csrf_tag(@env)
+  end
+
+  def csrf_token : String
+    session?.nil? ? "" : ::IyiWeb::Csrf.csrf_token(@env)
+  end
+
+  # The script that reloads the page when `kurt dev` restarts the server
+  # after a change; empty anywhere else. The layout prints it with `raw`.
+  def live_reload_tag : String
+    ::Kurt::Controllers::ErrorPages.live_reload_tag
+  end
+
+  # No filter is skipped until `skip_before_action` says so.
+  def __kurt_skip?(filter : String, action : String) : Bool
+    false
+  end
+
+  # A link: `<%= link_to "Edit", path_to(post) + "/edit", class: "btn" %>`.
+  # The text is escaped; a SafeHTML one (an icon, `raw(...)`) is not. Other
+  # attributes follow: `target: "_blank"`, `data_turbo: false`.
+  def link_to(text : String | SafeHTML, path : String, class klass : String? = nil, **attrs) : SafeHTML
+    inner = text.is_a?(SafeHTML) ? text.to_s : HTML.escape(text)
+    SafeHTML.new("<a href=\"" + HTML.escape(path) + "\"" + attributes_html(class: klass) + attributes_html(**attrs) + ">" + inner + "</a>")
+  end
+
+  # A button in a form of its own, for what a link must not do:
+  # `<%= button_to "Delete", path_to(post), method: :delete, confirm: "Delete this post?" %>`.
+  # The form carries the CSRF field and, for a method a form cannot send,
+  # `_method` (OverrideMethodHandler reads it).
+  def button_to(text : String | SafeHTML, path : String, method : Symbol | String = :post, class klass : String? = nil, confirm : String? = nil, form_class : String = "inline") : SafeHTML
+    verb = method.to_s.downcase
+    inner = text.is_a?(SafeHTML) ? text.to_s : HTML.escape(text)
+    ask = ""
+    if question = confirm
+      ask = " onsubmit=\"return confirm('" + HTML.escape(question.gsub("\\", "\\\\").gsub("'", "\\'")) + "')\""
+    end
+    hidden = verb == "post" || verb == "get" ? "" : "<input type=\"hidden\" name=\"_method\" value=\"" + HTML.escape(verb) + "\">"
+    form_method = verb == "get" ? "get" : "post"
+    # Inline by default without depending on a stylesheet: Tailwind builds
+    # only the classes the views name, and this one is named here.
+    look = form_class == "inline" ? " style=\"display: inline\"" : ""
+    SafeHTML.new("<form method=\"" + form_method + "\" action=\"" + HTML.escape(path) + "\" class=\"" + HTML.escape(form_class) + "\"" + look + ask + ">" +
+                 (form_method == "post" ? csrf_field : "") + hidden + "<button type=\"submit\"" + attributes_html(class: klass) + ">" + inner + "</button></form>")
+  end
+
+  # The classes `form_with`'s fields get: "plain" (none) or "daisyui".
+  # `form_style :daisyui` in ApplicationController sets it.
+  def form_style : String
+    "plain"
+  end
+
+  # What `form_with` builds for a record: its scope (`post`), its path
+  # (`/posts`, or `/posts/7` with `_method=patch` once saved), its values
+  # and its errors.
+  def __kurt_form_builder(model : T, url : String?, method : Symbol | String | Nil, scope : Symbol | String | Nil, html_class : String?, multipart : Bool, attrs : String) : FormBuilder forall T
+    saved = model.persisted?
+    action = url || (saved ? path_to(model) : "/" + T.table_name)
+    verb = method ? method.to_s : (saved ? "patch" : "post")
+    name = scope ? scope.to_s : ::Kurt::Inflector.underscore(T.model_name)
+    FormBuilder.new(name.empty? ? nil : name, action, verb, form_style, form_values(model), model.errors, saved, T.model_name, csrf_field, html_class, multipart, attrs)
+  end
+
+  # A form with no record: `form_with url: "/search" do |f|`; fields are
+  # bare (`email`) unless `scope:` names one.
+  def __kurt_form_builder(model : Nil, url : String?, method : Symbol | String | Nil, scope : Symbol | String | Nil, html_class : String?, multipart : Bool, attrs : String) : FormBuilder
+    verb = method ? method.to_s : "post"
+    name = scope ? scope.to_s : nil
+    FormBuilder.new(name, url || env.request.path, verb, form_style, {} of String => ::Db::Value::DBValue, nil, false, "", csrf_field, html_class, multipart, attrs)
+  end
+
+  # The file a form sent as `user[avatar]` (`f.file_field :avatar` in
+  # `form_with model: @user`): `uploaded_file(:user, :avatar)`; nil when
+  # none was chosen. Without *name*, the field is *scope* alone.
+  def uploaded_file(scope : Symbol | String, name : Symbol | String | Nil = nil) : ::IyiWeb::Multipart::FileUpload?
+    field = name ? scope.to_s + "[" + name.to_s + "]" : scope.to_s
+    found = @env.params.files[field]?
+    return nil if found.nil? || (found.filename.empty? && found.size == 0)
+    found
+  end
+
+  # The files of a `multiple: true` field (`user[documents][]`).
+  def uploaded_files(scope : Symbol | String, name : Symbol | String) : Array(::IyiWeb::Multipart::FileUpload)
+    list = @env.params.all_files[scope.to_s + "[" + name.to_s + "][]"]? || [] of ::IyiWeb::Multipart::FileUpload
+    list.reject { |upload| upload.filename.empty? && upload.size == 0 }
+  end
+
+  # Whether the request is for *path*: a navbar marks its page with it.
+  def current_page?(path : String) : Bool
+    @env.request.path == path
+  end
+
+  # `/posts/7/comments/3`, for a resource nested in another.
+  def path_to(parent : P, record : T) : String forall P, T
+    path_to(parent) + path_to(record)
+  end
+
+  # `/posts/7` for a Post with id 7.
+  def path_to(record : T) : String forall T
+    "/" + T.table_name + "/" + record.id.to_s
+  end
+end

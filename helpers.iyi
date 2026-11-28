@@ -10,7 +10,7 @@
 #   <div id="<%= dom_id(post) %>">                            # "post_7"
 #
 # `link_to`, `button_to` and `current_page?` need the request, so they are
-# the controller's (controllers.iyi); the rest are here. What prints markup
+# the controller's (controllers/controller.iyi); the rest are here. What prints markup
 # answers SafeHTML, which `<%= %>` prints as it is; the text that went into
 # it was escaped on the way.
 module helpers
