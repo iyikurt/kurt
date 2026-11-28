@@ -33,6 +33,7 @@ import cmd/kurt/autoload::*
 import schema::{Table, introspect, to_json, parse, find}
 import fixtures::{FixtureSet, read_fixture_sets}
 import cmd/kurt/exporter::{get_paths, output_file, local_links}
+import cmd/kurt/version_check::{version_mismatch}
 import inflector::{pluralize, singularize}
 
 VERSION = ::Kurt::Version::VERSION
@@ -147,9 +148,15 @@ def app_name : String
   fail("iyi.mod names no module")
 end
 
-def require_app : String
+# The application's name, once it is one this kurt can build: the commands
+# that compile it (dev, test, build, export, generate, and the ones that run
+# it) stop when its iyi.mod requires another Kurt than this kurt's own.
+def require_app(same_kurt : Bool = true) : String
   name = app_name
   fail("not in a Kurt application: no config/routes.iyi") unless File.exists?("config/routes.iyi")
+  if same_kurt && (mismatch = version_mismatch(File.read("iyi.mod"), VERSION))
+    fail(mismatch)
+  end
   name
 end
 
@@ -301,7 +308,7 @@ def build_css(minify : Bool = false) : Bool
 end
 
 def cmd_css(command : String, args : Array(String)) : Nil
-  require_app
+  require_app(same_kurt: false)
   fail("this application has no " + CSS_INPUT + " (it was made with --css none)") unless tailwind_app?
   if command == "css:install"
     fail("could not install the Tailwind CLI") if ensure_tailwind.nil?

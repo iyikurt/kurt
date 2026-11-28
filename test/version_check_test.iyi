@@ -1,0 +1,32 @@
+module test/version_check_test
+
+import std/text
+import cmd/kurt/version_check::*
+
+app = "module blog\n\nrequire github.com/iyikurt/kurt v0.3.0 as kurt\nrequire github.com/iyilang/db v0.6.0 as db\n"
+
+# the version the require line names
+assert required_kurt(app) == "0.3.0"
+assert required_kurt("module blog\n") == nil
+assert required_kurt("module blog\nrequire github.com/iyikurt/kurt v0.4.0 as kurt   # pinned\n") == "0.4.0"
+
+# the same version: nothing to say
+assert version_mismatch(app, "0.3.0") == nil
+
+# another version: which one the app requires, which the CLI is, and the line to write
+message = version_mismatch(app, "0.4.0")
+assert !message.nil?
+text = message || ""
+assert text.includes?("requires Kurt 0.3.0")
+assert text.includes?("this kurt is 0.4.0")
+assert text.includes?("require github.com/iyikurt/kurt v0.4.0 as kurt")
+
+# a checkout replaces the release: whoever set it knows which Kurt they use
+checkout = app + "\n# Kurt from a checkout on this machine (KURT_PATH).\nreplace github.com/iyikurt/kurt => /src/kurt\n"
+assert required_kurt(checkout) == nil
+assert version_mismatch(checkout, "0.4.0") == nil
+
+# an application with no Kurt is not checked
+assert version_mismatch("module other\n", "0.4.0") == nil
+
+puts "version check: all assertions passed"

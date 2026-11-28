@@ -1,0 +1,36 @@
+# Whether this kurt can build an application: the Kurt its iyi.mod requires
+# must be the CLI's own. The CLI writes the build's modules (the autoloaded
+# imports, the authentication controllers) for the library of its own
+# version, so another release fails with errors in files nobody wrote.
+# A `replace` line, a checkout (KURT_PATH), is left to whoever set it.
+module cmd/kurt/version_check
+
+import std/text
+import cmd/kurt/generators::{PACKAGE}
+
+# The version the `require` line names, without its `v`; nil when the file
+# requires no Kurt or replaces it with a checkout.
+pub def required_kurt(mod : String) : String?
+  found = nil
+  mod.lines.each do |line|
+    words = line.split('#')[0].split
+    next if words.size < 2 || words[1] != PACKAGE
+    return nil if words[0] == "replace"
+    if words[0] == "require" && words.size >= 3
+      version = words[2]
+      found = version.starts_with?("v") ? version[1, version.size - 1] : version
+    end
+  end
+  found
+end
+
+# What to tell someone whose application requires another Kurt than this
+# kurt is; nil when they match (or a checkout replaces Kurt).
+pub def version_mismatch(mod : String, cli : String) : String?
+  required = required_kurt(mod)
+  return nil if required.nil? || required == cli
+  "this application requires Kurt " + required + ", and this kurt is " + cli + ".\n" +
+    "  To move the application to " + cli + ", change the require line in iyi.mod to\n" +
+    "    require " + PACKAGE + " v" + cli + " as kurt\n" +
+    "  (README.md's upgrading notes say what changed). To keep it on " + required + ", use the kurt of that release."
+end

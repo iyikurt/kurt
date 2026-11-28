@@ -104,6 +104,13 @@ When working on Kurt itself, `KURT_PATH=~/src/kurt kurt new app` adds a
 `replace` line, so the application uses your checkout instead of the
 published version.
 
+The `kurt` command and the Kurt an application requires go together: the
+command writes the modules the application is built from. When `iyi.mod`
+requires another version than `kurt version` prints, `kurt dev`, `test`,
+`build`, `export` and `generate` stop and say which is which. Change the
+`require` line to the command's version (or install the command of the
+application's release). A `replace` line is not checked.
+
 ## Upgrading to 0.4
 
 0.4 splits `model.iyi` and `controllers.iyi` into the `model/` and
@@ -1358,6 +1365,7 @@ The model, fixture, authentication, jobs and storage tests pass on both SQLite a
 | `mailers.iyi`, `mail_views.iyi` | mailers, `deliveries`, SMTP; the program that finds a mail's views at compile time |
 | `json_writer.iyi` | the JSON that `json(data)` writes |
 | `cmd/kurt/exporter.iyi` | `kurt export`'s routes, output files and links |
+| `cmd/kurt/version_check.iyi` | whether an application requires this kurt's own Kurt |
 | `migrator.iyi` | timestamped SQL migrations |
 | `release.iyi` | the release binary's `db:migrate` / `db:status` commands |
 | `fixtures.iyi` | reads `test/fixtures/*.yml` and loads them into the test database |
