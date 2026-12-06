@@ -41,6 +41,7 @@ test:
 test-pg:
 	DATABASE_URL="$(PG_URL)" $(IYI) run test/model/record_test.iyi
 	DATABASE_URL="$(PG_URL)" $(IYI) run test/model/querying_test.iyi
+	DATABASE_URL="$(PG_URL)" $(IYI) run test/model/edge_cases_test.iyi
 	DATABASE_URL="$(PG_URL)" $(IYI) run test/fixtures_test.iyi
 	DATABASE_URL="$(PG_URL)" $(IYI) run test/authentication_test.iyi
 	DATABASE_URL="$(PG_URL)" $(IYI) run test/jobs/jobs_test.iyi

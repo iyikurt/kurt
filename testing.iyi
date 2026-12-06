@@ -1,0 +1,23 @@
+# What an application's tests send requests with: iyi-web's harness, with
+# a query string in the path read as one, `dispatch(app, "GET", "/search?q=x")`,
+# so `params[:q]` is "x" and not part of the path. `kurt test` imports this
+# `dispatch` in place of the harness's own.
+module testing
+
+import std/text
+import web/iyi_web/harness
+import web/iyi_web/request::{Request}
+import web/iyi_web/context::{Context}
+import web/iyi_web/handler::{Handler}
+
+pub def dispatch(handler : Handler, request : Request) : Context
+  ::IyiWeb::Harness.dispatch(handler, request)
+end
+
+pub def dispatch(handler : Handler, method : String, path : String) : Context
+  if mark = path.index('?')
+    ::IyiWeb::Harness.dispatch(handler, ::IyiWeb::Harness.http_request(method, path[0, mark], path[mark + 1, path.bytesize - mark - 1]))
+  else
+    ::IyiWeb::Harness.dispatch(handler, method, path)
+  end
+end

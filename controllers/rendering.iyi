@@ -19,15 +19,21 @@ pub import helpers
 #
 #   <%= render "_form.eiy", post: @post %>             # `post` in the partial
 #   <%= render "_post.eiy", collection: @posts %>      # once per post, as `post`
-pub macro render(name, layout = "application", status = nil, collection = nil, **locals)
+#   <%= render "_card.eiy", collection: @posts, as: :post %>   # as `post` in _card
+#
+# A local passed on under its own name, `post: post`, is the caller's
+# `post` already, and is left as it is.
+pub macro render(name, layout = "application", status = nil, collection = nil, as item_name = nil, **locals)
   {% if name.is_a?(StringLiteral) && name.ends_with?(".eiy") %}
     {% if collection %}
-      {% item = name.split("/").last.gsub(/^_/, "").gsub(/\.eiy$/, "") %}
+      {% item = item_name ? item_name.id.stringify : name.split("/").last.gsub(/^_/, "").gsub(/\.eiy$/, "") %}
       begin
         __kurt_html = String.build do |__kurt_io|
           {{ collection }}.each do |{{ item.id }}|
             {% for key, value in locals %}
-              {{ key.id }} = {{ value }}
+              {% unless value.stringify == key.id.stringify %}
+                {{ key.id }} = {{ value }}
+              {% end %}
             {% end %}
             __kurt_io << ::IyiWeb::Templates.render({{ name }}).to_s
           end
@@ -39,7 +45,9 @@ pub macro render(name, layout = "application", status = nil, collection = nil, *
     {% else %}
       begin
         {% for key, value in locals %}
-          {{ key.id }} = {{ value }}
+          {% unless value.stringify == key.id.stringify %}
+            {{ key.id }} = {{ value }}
+          {% end %}
         {% end %}
         ::IyiWeb::Templates.render({{ name }})
       end

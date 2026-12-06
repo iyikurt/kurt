@@ -52,10 +52,47 @@ pub class FastBuilder < Builder
   end
 end
 
-# *data* as `JSON.to_json` writes it, through a `FastBuilder`.
+# *data* as `JSON.to_json` writes it, through a `FastBuilder`. A
+# NamedTuple is written as an object, at any depth inside arrays, tuples
+# and string-keyed hashes, so the shape a small answer takes works:
+# `json({ok: true, items: [{id: 1}]})`. std/json has no writer for it.
 pub def generate(data : T) : String forall T
   return "null" if data.nil?
   builder = FastBuilder.new
-  JSON.write_value(data, builder)
+  write(data, builder)
   builder.to_s
+end
+
+def write(value : Array(T), b : Builder) : Nil forall T
+  b.array do
+    value.each { |item| write(item, b) }
+  end
+end
+
+def write(value : Tuple, b : Builder) : Nil
+  b.array do
+    value.each { |item| write(item, b) }
+  end
+end
+
+def write(value : Hash(String, V), b : Builder) : Nil forall V
+  b.object do
+    value.each do |key, item|
+      b.field(key)
+      write(item, b)
+    end
+  end
+end
+
+def write(value : T, b : Builder) : Nil forall T
+  {% if T <= NamedTuple %}
+    b.object do
+      {% for key in T.keys %}
+        b.field({{ key.stringify }})
+        write(value[{{ key.symbolize }}], b)
+      {% end %}
+    end
+  {% else %}
+    JSON.write_value(value, b)
+  {% end %}
 end

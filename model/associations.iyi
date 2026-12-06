@@ -184,7 +184,9 @@ pub macro has_many(decl, foreign_key = nil, dependent = nil, through = nil, sour
     children = ids.empty? ? [] of {{ decl.type }} : {{ decl.type }}.query.on(on).where_in({{ key }}, ids).all!
     grouped = {} of Int64 => Array({{ decl.type }})
     children.each do |child|
-      owner = child.{{ key.id }}.to_i64
+      # A child whose key is NULL belongs to no record here.
+      next unless key = child.{{ key.id }}
+      owner = key.to_i64
       (grouped[owner] ||= [] of {{ decl.type }}) << child
     end
     records.each { |record| record.__kurt_set_{{ decl.var }}(grouped[record.id]? || [] of {{ decl.type }}) }
@@ -254,7 +256,8 @@ pub macro has_one(decl, foreign_key = nil, dependent = nil)
     children = ids.empty? ? [] of {{ decl.type }} : {{ decl.type }}.query.on(on).where_in({{ key }}, ids).order("id").all!
     by_owner = {} of Int64 => {{ decl.type }}
     children.each do |child|
-      owner = child.{{ key.id }}.to_i64
+      next unless key = child.{{ key.id }}
+      owner = key.to_i64
       by_owner[owner] = child unless by_owner.has_key?(owner)
     end
     records.each { |record| record.__kurt_set_{{ decl.var }}(by_owner[record.id]?) }

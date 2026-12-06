@@ -1,0 +1,75 @@
+module test/model/edge_cases_test
+
+import std/text
+import std/time::{Time}
+import db/db/errors::{DBError}
+import datasource::{database, postgres?}
+import model/errors::*
+import model/transactions::*
+import model/querying::*
+import model/validations::*
+import model/record::*
+import model/associations::*
+
+# A column named after an iyi keyword, and a has_many whose foreign key may
+# be NULL: a track may belong to no album.
+pub class Album
+  property title : String
+
+  has_many tracks : Track
+
+  derive model
+end
+
+pub class Track
+  property title : String
+  property private : Bool
+  property album_id : Int64?
+  property created_at : Time
+
+  derive model
+end
+
+def setup_edge_cases : Nil | DBError
+  db = database
+  id = postgres? ? "BIGSERIAL PRIMARY KEY" : "INTEGER PRIMARY KEY"
+  int = postgres? ? "BIGINT" : "INTEGER"
+  time = postgres? ? "TIMESTAMPTZ" : "DATETIME"
+  ["tracks", "albums"].each { |t| db.exec("DROP TABLE IF EXISTS " + t)! }
+  db.exec("CREATE TABLE albums (id " + id + ", title TEXT NOT NULL)")!
+  db.exec("CREATE TABLE tracks (id " + id + ", title TEXT NOT NULL, private BOOLEAN NOT NULL DEFAULT FALSE, album_id " + int + ", created_at " + time + " NOT NULL)")!
+  nil
+end
+
+def run_edge_cases : Nil | DBError | NotFound | Invalid
+  setup_edge_cases!
+  album = Album.create(title: "First")!
+
+  # a keyword column: built, saved, updated and read under its own name
+  hidden = Track.create(title: "Hidden", private: true, album_id: album.id)!
+  assert hidden.private
+  loose = Track.create(title: "Loose", private: false)!
+  assert loose.album_id.nil?
+  assert loose.update(private: true)!
+  assert Track.find(loose.id)!.private
+  assert Track.private(true).count! == 2
+
+  # has_many over a nullable key, preloaded too: the track with no album is skipped
+  assert album.tracks.pluck(:title, String)! == ["Hidden"]
+  albums = Album.includes(:tracks).all!
+  assert albums[0].tracks.count! == 1
+
+  # pluck reads a time column as Time on both databases, SQLite's text with
+  # fractions of a second included
+  times = Track.order(:id).pluck(:created_at, Time)!
+  assert times.size == 2
+  assert (times[0] - hidden.created_at).total_seconds.abs < 1
+  nil
+end
+
+case result = run_edge_cases
+in Nil then puts "edge cases: all assertions passed" + (postgres? ? " (postgres)" : " (sqlite)")
+in DBError, NotFound, Invalid
+  STDERR.puts "FAILED: " + result.message
+  exit 1
+end

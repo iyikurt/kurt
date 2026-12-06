@@ -87,17 +87,18 @@ pub macro model(declaration)
   @__kurt_on : ::Kurt::Model::Transactions::Transaction? = nil
 
   # An Int64 field takes an Int32 too: `Post.create(user_id: 1)`.
-  def initialize(*, id : Int64 | Int32 = 0_i64{% for f in columns %}, {{ f[:name].id.stringify[1..-1].id }} : {{ f[:type] }}{% if f[:type] <= Int64 %} | Int32{% end %} | Nil = nil{% end %})
+  def initialize(*, id : Int64 | Int32 = 0_i64{% for f in columns %}, {{ f[:name].id.stringify[1..-1].id }} __kurt_arg_{{ f[:name].id.stringify[1..-1].id }} : {{ f[:type] }}{% if f[:type] <= Int64 %} | Int32{% end %} | Nil = nil{% end %})
     @id = id.to_i64
     {% for f in columns %}
       {% name = f[:name].id.stringify[1..-1].id %}
+      {% arg = ("__kurt_arg_" + f[:name].id.stringify[1..-1]).id %}
       \{% if @type.instance_vars.find { |v| v.name == {{ name.stringify }} }.has_default_value? %}
-        @{{ name }} = {% if f[:type] <= Int64 %}::Kurt::Model::Casting.coerce({{ name }}, Int64){% else %}{{ name }}.as({{ f[:type] }}){% end %} unless {{ name }}.nil?
+        @{{ name }} = {% if f[:type] <= Int64 %}::Kurt::Model::Casting.coerce({{ arg }}, Int64){% else %}{{ arg }}.as({{ f[:type] }}){% end %} unless {{ arg }}.nil?
       \{% else %}
         {% if f[:type].nilable? %}
-          @{{ name }} = {{ name }}
+          @{{ name }} = {{ arg }}
         {% else %}
-          @{{ name }} = {{ name }}.nil? ? ::Kurt::Model::Casting.zero_value({{ f[:type] }}) : {% if f[:type] <= Int64 %}::Kurt::Model::Casting.coerce({{ name }}, Int64){% else %}{{ name }}.as({{ f[:type] }}){% end %}
+          @{{ name }} = {{ arg }}.nil? ? ::Kurt::Model::Casting.zero_value({{ f[:type] }}) : {% if f[:type] <= Int64 %}::Kurt::Model::Casting.coerce({{ arg }}, Int64){% else %}{{ arg }}.as({{ f[:type] }}){% end %}
         {% end %}
       \{% end %}
     {% end %}
@@ -120,7 +121,7 @@ pub macro model(declaration)
   # not convert ("abc" for a number) is kept out and becomes a validation
   # error, so the next `save` answers false with it in `errors`.
   def assign(attributes : Hash(String, String)) : Nil
-    pending = ::Kurt::Model::Errors::Errors.new
+    pending = ::Kurt::Model::Errors::Errors.new({{ declaration[:name] }})
     {% for f in columns %}
       {% name = f[:name].id.stringify[1..-1].id %}
       {% inner = f[:type].nilable? ? f[:type].union_types.reject { |t| t == Nil }.first : f[:type] %}
@@ -464,7 +465,7 @@ pub macro model(declaration)
   def errors : ::Kurt::Model::Errors::Errors
     found = @__kurt_errors
     return found if found
-    fresh = ::Kurt::Model::Errors::Errors.new
+    fresh = ::Kurt::Model::Errors::Errors.new({{ declaration[:name] }})
     @__kurt_errors = fresh
     fresh
   end
@@ -478,7 +479,7 @@ pub macro model(declaration)
         return failure
       end
     \{% end %}
-    found = ::Kurt::Model::Errors::Errors.new
+    found = ::Kurt::Model::Errors::Errors.new({{ declaration[:name] }})
     if pending = @__kurt_cast_errors
       pending.to_h.each { |field, messages| messages.each { |message| found.add(field, message) } }
     end
@@ -598,10 +599,11 @@ pub macro model(declaration)
 
   # Sets the fields given and saves: `post.update(title: "New")`. Answers
   # what `save` does.
-  def update(*, on : ::Kurt::Model::Transactions::Transaction? = nil{% for f in columns %}, {{ f[:name].id.stringify[1..-1].id }} : {{ f[:type] }}{% if f[:type] <= Int64 %} | Int32{% end %} | Nil = nil{% end %}) : Bool | ::Db::Errors::DBError
+  def update(*, on : ::Kurt::Model::Transactions::Transaction? = nil{% for f in columns %}, {{ f[:name].id.stringify[1..-1].id }} __kurt_arg_{{ f[:name].id.stringify[1..-1].id }} : {{ f[:type] }}{% if f[:type] <= Int64 %} | Int32{% end %} | Nil = nil{% end %}) : Bool | ::Db::Errors::DBError
     {% for f in columns %}
       {% name = f[:name].id.stringify[1..-1].id %}
-      @{{ name }} = {% if f[:type] <= Int64 %}::Kurt::Model::Casting.coerce({{ name }}, Int64){% else %}{{ name }}.as({{ f[:type] }}){% end %} unless {{ name }}.nil?
+      {% arg = ("__kurt_arg_" + f[:name].id.stringify[1..-1]).id %}
+      @{{ name }} = {% if f[:type] <= Int64 %}::Kurt::Model::Casting.coerce({{ arg }}, Int64){% else %}{{ arg }}.as({{ f[:type] }}){% end %} unless {{ arg }}.nil?
     {% end %}
     save(on: on)
   end

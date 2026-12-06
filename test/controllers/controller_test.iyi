@@ -3,7 +3,8 @@ module test/controllers/controller_test
 import std/text
 import db/db/errors::{DBError}
 import web/iyi_web/router::{Router, RouteHandler}
-import web/iyi_web/harness::*
+import web/iyi_web/harness::{http_request, form_request}
+import testing::{dispatch}
 import datasource::{database}
 import model/errors::*
 import model/transactions::*
@@ -200,7 +201,7 @@ assert Post.count.as(Int64) == 0
 # invalid: 422 and the form again, with the message
 res = dispatch(app, form_request("POST", "/posts", "post%5Btitle%5D=+&token=secret")).response
 assert res.status_code == 422
-assert res.body.includes?("title can&#39;t be blank")
+assert res.body.includes?("Title can&#39;t be blank")
 
 # valid: created, and redirected to it
 res = dispatch(app, form_request("POST", "/posts", "post%5Btitle%5D=Hello+%3Cb%3E&post%5Bid%5D=77&token=secret")).response
@@ -227,6 +228,8 @@ assert dispatch(app, "GET", "/posts/1/edit").response.status_code == 404
 
 # a single route from the `get` macro, not behind the filter
 assert dispatch(app, "GET", "/hello/ali").response.body == "hello ali"
+# a query string in the path is the query, not part of the path
+assert dispatch(app, "GET", "/hello/ali?greeting=hi").response.body == "hello ali"
 
 # destroy, through the form-friendly route
 res = dispatch(app, form_request("POST", "/posts/1/delete", "token=secret")).response
@@ -247,6 +250,8 @@ assert body.includes?(%(<form method="post" action="/posts/1" class="inline" sty
 first = Post.order(:id).first.as(Post)
 assert body.includes?(%(<li id="post_) + first.id.to_s + %(">First</li>))
 assert body.includes?("&lt;Second&gt;</li>")
+# `as:` names the item, and a local passed on under its own name (`post: post`) builds
+assert body.split("First</li>").size == 3
 assert body.includes?("<p>a note &amp; more</p>")
 assert body.includes?("true")
 Post.delete_all.as(Int64)
