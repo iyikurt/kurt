@@ -38,10 +38,12 @@ import std/password::{Bcrypt}
 import std/mutex::{Mutex}
 import environment::{env, production?}
 import model/errors::{Errors}
+import locale::{t, attribute_name}
 import model/passwords::{bcrypt_cost, digest_password, verify_password, dummy_digest}
 
 # What `authentication` expands to names these.
 pub import model/errors
+pub import locale
 pub import model/passwords
 pub import model/validations
 pub import model/writes
@@ -58,10 +60,8 @@ pub class AuthFailure
   # The words the sign-in page shows.
   def message : String
     case @reason
-    when "locked"       then "Your account is locked."
-    when "unconfirmed"  then "You have to confirm your email address before continuing."
-    when "last_attempt" then "You have one more attempt before your account is locked."
-    else                     "Invalid email or password."
+    when "locked", "unconfirmed", "last_attempt" then t("authentication." + @reason)
+    else                                              t("authentication.invalid")
     end
   end
 end
@@ -119,15 +119,15 @@ end
 # one was given.
 pub def check_password(errors : Errors, password : String?, confirmation : String?, digest : String, minimum : Int32, validation : Bool) : Nil
   if password.nil? || password.empty?
-    errors.add("password", "can't be blank") if digest.empty?
+    errors.add("password", t("errors.blank")) if digest.empty?
     return
   end
   if validation && password.size < minimum
-    errors.add("password", "is too short (minimum is " + minimum.to_s + " characters)")
+    errors.add("password", t("errors.too_short", count: minimum))
   end
-  errors.add("password", "is too long (maximum is 72 bytes)") if password.bytesize > 72
+  errors.add("password", t("errors.password_too_long", count: 72)) if password.bytesize > 72
   if confirmation && confirmation != password
-    errors.add("password_confirmation", "doesn't match Password")
+    errors.add("password_confirmation", t("errors.confirmation", attribute: attribute_name(errors.model, "password")))
   end
 end
 
@@ -142,7 +142,7 @@ pub def check_email(errors : Errors, field : String, value : String) : Nil
     dot = domain.index('.')
     ok = !dot.nil? && dot > 0 && dot < domain.size - 1
   end
-  errors.add(field, "is invalid") unless ok
+  errors.add(field, t("errors.invalid")) unless ok
 end
 
 # Sign-in attempts counted per client and action, in fixed windows: what
@@ -353,9 +353,9 @@ pub macro authentication(*modules, authentication_key = :email, password_length 
     # Sets a new password from a reset form: false, with the reasons in
     # `errors`, when it does not validate. A blank one is refused, unlike an
     # account form's.
-    def reset_password(new_password : String, confirmation : String) : Bool | ::Db::Errors::DBError
+    def reset_password(new_password : String, confirmation : String? = nil) : Bool | ::Db::Errors::DBError
       if new_password.empty?
-        errors.add("password", "can't be blank")
+        errors.add("password", ::Kurt::Locale.t("errors.blank"))
         return false
       end
       self.password = new_password

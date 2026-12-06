@@ -30,7 +30,7 @@ import db/db/value::{DBValue}
 import web/iyi_web/templates::{SafeHTML}
 import model/errors::{Errors}
 import helpers::{attributes_html}
-import inflector::{humanize, underscore}
+import locale::{t, attribute_name, model_name}
 
 pub class FormBuilder
   # The name fields are kept under: "post" makes `post[title]`; nil makes
@@ -149,10 +149,11 @@ pub class FormBuilder
     SafeHTML.new("</form>")
   end
 
-  # `<label for="post_title">Title</label>`; the text is the field's name,
-  # humanized (`user_id` is "User"), unless given.
+  # `<label for="post_title">Title</label>`; the text is what the locale
+  # calls the field (`attributes.post.title`), or its name humanized
+  # (`user_id` is "User"), unless given.
   def label(field : Symbol | String, text : String? = nil, class klass : String? = nil, **attrs) : SafeHTML
-    shown = text || humanize(field.to_s)
+    shown = text || attribute_name(@model_name, field.to_s)
     SafeHTML.new("<label for=\"" + field_id(field) + "\"" + attributes_html(class: klass || (daisy? ? default_class("label") : nil)) + attributes_html(**attrs) + ">" + HTML.escape(shown) + "</label>")
   end
 
@@ -267,7 +268,7 @@ pub class FormBuilder
   # The submit button: "Create Post" for a new record, "Update Post" for a
   # saved one, unless *text* says otherwise.
   def submit(text : String? = nil, class klass : String? = nil, **attrs) : SafeHTML
-    shown = text || ((@persisted ? "Update " : "Create ") + humanize(underscore(@model_name)))
+    shown = text || t(@persisted ? "helpers.submit.update" : "helpers.submit.create", model: model_name(@model_name))
     SafeHTML.new("<button type=\"submit\" name=\"commit\"" + attributes_html(class: klass || (daisy? ? default_class("btn") : nil)) + attributes_html(**attrs) + ">" + HTML.escape(shown) + "</button>")
   end
 end

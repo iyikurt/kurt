@@ -56,26 +56,26 @@ end
 
 pub def models_imports : Array(String)
   ["import std/text", "import std/time::{Time}", "import std/regex::{Regex}"] + model_imports +
-    ["import kurt/authentication::*", "import kurt/storage::*"]
+    ["import kurt/authentication::*", "import kurt/storage::*", "import kurt/locale::{t}", "import app/locales"]
 end
 
 pub def mailers_imports : Array(String)
   ["import std/text", "import std/time::{Time}", "import db/db/errors::{DBError}",
    "import web/iyi_web/templates::{raw, content_for, yield_content}",
-   "import kurt/mailers::*", "import kurt/helpers::*"] + model_imports + ["import app/models::*"]
+   "import kurt/mailers::*", "import kurt/helpers::*", "import kurt/locale::{t}"] + model_imports + ["import app/models::*"]
 end
 
 pub def controllers_imports : Array(String)
   ["import std/text", "import std/time::{Time}", "import db/db/errors::{DBError}",
    "import web/iyi_web/templates::{raw, content_for, yield_content}",
    "import kurt/controllers/errors::*", "import kurt/controllers/controller::*", "import kurt/controllers/filters::*",
-   "import kurt/controllers/rendering::*", "import kurt/controllers/authentication::*",
+   "import kurt/controllers/rendering::*", "import kurt/controllers/authentication::*", "import kurt/locale::{t, model_name}",
    "import kurt/controllers/error_pages::{json_request?}", "import kurt/helpers::*"] + model_imports +
     ["import kurt/authentication::*", "import kurt/storage::*", "import app/models::*", "import app/mailers::*", "import app/jobs::*"]
 end
 
 pub def jobs_imports : Array(String)
-  ["import std/text", "import std/time::{Time}", "import db/db/errors::{DBError}", "import kurt/jobs::*"] + model_imports +
+  ["import std/text", "import std/time::{Time}", "import db/db/errors::{DBError}", "import kurt/jobs::*", "import kurt/locale::{t}"] + model_imports +
     ["import kurt/storage::*", "import kurt/mailers::{perform_delivery}", "import app/models::*", "import app/mailers::*"]
 end
 
@@ -90,7 +90,7 @@ pub def entry_imports : Array(String)
    "import web/iyi_web/dsl::*", "import web/iyi_web/session::{SessionHandler}",
    "import web/iyi_web/csrf::{CSRFHandler}", "import web/iyi_web/override::{OverrideMethodHandler}",
    "import web/iyi_web/security_headers::{SecurityHeadersHandler}", "import web/iyi_web/request_id::{RequestIdHandler}",
-   "import web/iyi_web/config::{config}",
+   "import web/iyi_web/config::{config}", "import kurt/locale::{set_locale}",
    "import kurt/release::{run_database_command}", "import kurt/environment::{session_secret, production?}",
    "import kurt/jobs::{in_server?, stop_workers}", "import app/jobs::{work_jobs}",
    "import app/routes::*"]
@@ -98,7 +98,7 @@ end
 
 pub def test_imports : Array(String)
   ["import std/text", "import std/time::{Time}", "import web/iyi_web/router::{RouteHandler}",
-   "import web/iyi_web/harness::*", "import web/iyi_web/handler::{chain}", "import web/iyi_web/session::{SessionHandler}"] + model_imports +
+   "import web/iyi_web/harness::{http_request, form_request, routes, status_line, http_header, http_body}", "import kurt/testing::{dispatch}", "import web/iyi_web/handler::{chain}", "import web/iyi_web/session::{SessionHandler}"] + model_imports +
     ["import kurt/controllers/authentication::{sign_in, sign_out}", "import app/models::*", "import app/routes::*",
      "import kurt/mailers::{deliveries, clear_deliveries, Message}", "import app/mailers::*",
      "import kurt/jobs::{enqueued_jobs, failed_jobs, clear_jobs, make_jobs_due}", "import app/jobs::*",

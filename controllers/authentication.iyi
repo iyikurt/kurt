@@ -10,6 +10,7 @@ import environment::{env, production?}
 
 # What `authentication_helpers` expands to names these.
 pub import controllers/errors
+pub import locale
 
 # Who `sign_in` signed in for the test process: "User:5", or "" for
 # nobody.
@@ -100,7 +101,7 @@ pub macro authentication_helpers(model, path = nil)
         if (last = store[{{ scope + "_last_request_at" }}]?) && (at = last.to_i64?)
           if Time.utc.to_unix - at > {{ model }}.timeout_in && env.cookies[{{ "remember_" + scope + "_token" }}]?.nil?
             store.clear
-            flash("alert", "Your session expired. Please sign in again to continue.")
+            flash("alert", ::Kurt::Locale.t("authentication.timeout"))
             return nil
           end
         end
@@ -132,7 +133,7 @@ pub macro authentication_helpers(model, path = nil)
     if (store = session?) && env.request.method == "GET"
       query = env.request.query_string
       store[{{ scope + "_return_to" }}] = env.request.path + (query.empty? ? "" : "?" + query)
-      flash("alert", "You need to sign in or sign up before continuing.")
+      flash("alert", ::Kurt::Locale.t("authentication.unauthenticated"))
     end
     ::Kurt::Controllers::Errors::Unauthorized.new("You need to sign in or sign up before continuing.", {{ base + "/sign_in" }})
   end

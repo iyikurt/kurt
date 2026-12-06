@@ -1,0 +1,56 @@
+module test/locale_test
+
+import std/text
+import locale::*
+import model/errors::{Errors}
+import cmd/kurt/locales::*
+
+# Kurt's English, with the count filled in
+assert t("errors.blank") == "can't be blank"
+assert t("errors.too_short", count: 8) == "is too short (minimum is 8 characters)"
+# a key nobody wrote shows itself
+assert t("nobody.wrote.this") == "nobody.wrote.this"
+assert attribute_name("User", "email_address") == "Email address"
+
+# an application's messages, in the language it picks
+parsed = parse_locale(<<-YAML)
+# Turkish
+tr:
+  errors:
+    blank: "boş olamaz"   # a comment
+    too_short: 'çok kısa (en az %{count} karakter)'
+  attributes:
+    user:
+      email: E-posta
+  authentication:
+    signed_in: "Giriş yapıldı: \\"hoş geldin\\" # içeride"
+YAML
+assert parsed.is_a?(Array(Message))
+messages = parsed.as(Array(Message))
+assert messages.map(&.key) == ["errors.blank", "errors.too_short", "attributes.user.email", "authentication.signed_in"]
+assert messages.all? { |message| message.locale == "tr" }
+assert messages[3].text == %(Giriş yapıldı: "hoş geldin" # içeride)
+assert parse_locale("blank: x\n").as(String).includes?("outside a language")
+assert parse_locale("tr:\n  no colon here\n").as(String).includes?("line 2")
+
+assert chosen_locale(%(use CSRFHandler.new\nset_locale "tr"   # Turkish\n)) == "tr"
+assert chosen_locale("use CSRFHandler.new\n").nil?
+generated = locales_module(messages, "tr")
+assert generated.includes?("add_messages(\"tr\", [")
+assert generated.includes?("{\"errors.blank\", \"boş olamaz\"},")
+assert generated.includes?("set_locale(\"tr\")")
+
+add_messages("tr", messages.map { |message| {message.key, message.text} })
+set_locale("tr")
+assert locale == "tr"
+assert t("errors.blank") == "boş olamaz"
+assert t("errors.too_short", count: 8) == "çok kısa (en az 8 karakter)"
+# what Turkish has not written stays English
+assert t("errors.taken") == "has already been taken"
+errors = Errors.new("User")
+errors.add("email", t("errors.blank"))
+errors.add("base", "Bir sorun var")
+assert errors.full_messages == ["E-posta boş olamaz", "Bir sorun var"]
+set_locale("en")
+assert t("errors.blank") == "can't be blank"
+puts "locale: all assertions passed"

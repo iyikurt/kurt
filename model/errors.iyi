@@ -4,6 +4,7 @@
 module model/errors
 
 import std/text
+import locale::{t, attribute_name}
 
 # A query ran and found no row: `find`, `first`, a `belongs_to` link.
 pub class NotFound
@@ -24,8 +25,10 @@ end
 # The messages validation collected, field by field.
 pub class Errors
   @messages : Hash(String, Array(String))
+  # The model's name, for what its fields are called on the page.
+  getter model : String
 
-  def initialize
+  def initialize(@model : String = "")
     @messages = {} of String => Array(String)
   end
 
@@ -62,11 +65,16 @@ pub class Errors
     @messages.keys
   end
 
-  # "title can't be blank", one per message.
+  # "Title can't be blank", one per message: the field as the page calls
+  # it (`attributes.<model>.<field>` in the locale) and the message, joined
+  # by `errors.format`. A message on "base" is about the record and stands
+  # alone.
   def full_messages : Array(String)
     out = [] of String
     @messages.each do |field, list|
-      list.each { |message| out << field + " " + message }
+      list.each do |message|
+        out << (field == "base" ? message : t("errors.format", attribute: attribute_name(@model, field), message: message))
+      end
     end
     out
   end

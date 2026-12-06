@@ -24,6 +24,7 @@ import std/time::{Time}
 import std/regex::{Regex}
 import db/db/errors::{DBError}
 import model/errors::{Errors}
+import locale::{t}
 import model/querying::{Query}
 
 # What `validates` and the callback lines expand to names these.
@@ -50,7 +51,7 @@ pub def blank?(field : String, value : Float64 | Bool | Time) : Bool
 end
 
 pub def check_presence(errors : Errors, field : String, value : V, message : String?) : Nil forall V
-  errors.add(field, message || "can't be blank") if blank?(field, value)
+  errors.add(field, message || t("errors.blank")) if blank?(field, value)
 end
 
 # Length of a string field; nil passes (a nilable column that is empty).
@@ -58,30 +59,30 @@ pub def check_length(errors : Errors, field : String, value : String?, minimum :
   return if value.nil?
   size = value.size
   if min = minimum
-    errors.add(field, message || "is too short (minimum is " + min.to_s + " characters)") if size < min
+    errors.add(field, message || t("errors.too_short", count: min)) if size < min
   end
   if max = maximum
-    errors.add(field, message || "is too long (maximum is " + max.to_s + " characters)") if size > max
+    errors.add(field, message || t("errors.too_long", count: max)) if size > max
   end
   if want = exactly
-    errors.add(field, message || "is the wrong length (should be " + want.to_s + " characters)") if size != want
+    errors.add(field, message || t("errors.wrong_length", count: want)) if size != want
   end
 end
 
 pub def check_format(errors : Errors, field : String, value : String?, pattern : Regex, message : String?) : Nil
   return if value.nil?
-  errors.add(field, message || "is invalid") unless value =~ pattern
+  errors.add(field, message || t("errors.invalid")) unless value =~ pattern
 end
 
 pub def check_inclusion(errors : Errors, field : String, value : V, allowed : Array(A), message : String?) : Nil forall V, A
-  errors.add(field, message || "is not included in the list") unless allowed.includes?(value)
+  errors.add(field, message || t("errors.inclusion")) unless allowed.includes?(value)
 end
 
 # No other row has this value: a query to the database, so it can fail.
 # Pair it with a unique index, which the database enforces under load.
 pub def check_uniqueness(errors : Errors, field : String, others : Query(T), message : String?) : Nil | DBError forall T
   taken = others.exists?!
-  errors.add(field, message || "has already been taken") if taken
+  errors.add(field, message || t("errors.taken")) if taken
   nil
 end
 

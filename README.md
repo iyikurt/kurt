@@ -111,28 +111,6 @@ requires another version than `kurt version` prints, `kurt dev`, `test`,
 `require` line to the command's version (or install the command of the
 application's release). A `replace` line is not checked.
 
-## Upgrading to 0.4
-
-0.4 splits `model.iyi` and `controllers.iyi` into the `model/` and
-`controllers/` folders (the files are listed under
-[Development](#development)). An application's own files have no imports,
-so most applications need nothing but the new `require` line:
-
-```
-require github.com/iyikurt/kurt v0.4.0 as kurt
-```
-
-A file that imported Kurt by hand names the new modules:
-`import kurt/model::*` becomes `kurt/model/record::*` (`derive model`),
-`kurt/model/associations::*`, `kurt/model/validations::*`,
-`kurt/model/errors::*` (NotFound, Invalid, Errors) and so on;
-`import kurt/controllers::*` becomes `kurt/controllers/controller::*`,
-`kurt/controllers/filters::*`, `kurt/controllers/rendering::*`,
-`kurt/controllers/routing::*`, `kurt/controllers/errors::*`. Qualified
-names moved with them: `Kurt::Model::NotFound` is
-`Kurt::Model::Errors::NotFound`, `Kurt::Model::Query` is
-`Kurt::Model::Querying::Query`.
-
 ## Commands
 
 | Command | What it does |
@@ -704,7 +682,9 @@ An application registers its own page with
 - `redirect_to path, notice: "..."` (or `alert:`)
 - `status`, `flash` / `flash?`, `session`, `csrf_field`
 - `path_to(record)`
-- `json(data)`, `wants_json?`
+- `json(data)`, `wants_json?`. `data` is a model with `derive serializable`,
+  a Hash, an Array or a NamedTuple, nested as deep as you like:
+  `json({ok: true, song: {id: song.id, title: song.title}})`.
 
 ## Views
 
@@ -717,6 +697,8 @@ does not. The helpers that write HTML escape it themselves, so they need no
 <%= button_to "Delete", path_to(post), method: :delete, confirm: "Delete this post?" %>
 <%= render "_form.eiy", post: @post %>             <%# `post` in the partial %>
 <%= render "_post.eiy", collection: @posts %>      <%# once per post, as `post` %>
+<%= render "_card.eiy", collection: @posts, as: :post %>  <%# as `post` in _card %>
+<%= render "_cover.eiy", post: post %>             <%# a local passed on under its own name %>
 <%= truncate(post.body, length: 80) %>
 <%= pluralize(comments.size, "comment") %>         <%# "1 comment", "3 comments" %>
 <%= time_ago_in_words(post.created_at) %> ago      <%# "about 2 hours ago" %>
@@ -881,6 +863,53 @@ Storage:
 
 Not yet: storage in S3 or another service, image variants (thumbnails),
 direct uploads from the browser, and signed or expiring URLs.
+
+## Translations
+
+Every text Kurt shows people goes through `t(key)`: validation messages,
+field names, form labels and buttons, the authentication pages' notices
+and the authentication mails' subjects. Kurt has them in English; an
+application writes its own language in `config/locales/<language>.yml` and
+picks it in `config/application.iyi`:
+
+```yaml
+# config/locales/tr.yml
+tr:
+  errors:
+    blank: "boş olamaz"
+    too_short: "çok kısa (en az %{count} karakter)"
+    taken: "zaten alınmış"
+  attributes:
+    user:
+      email: "E-posta"
+      password: "Parola"
+  models:
+    song: "Şarkı"
+  helpers:
+    submit:
+      create: "%{model} oluştur"
+  authentication:
+    signed_in: "Giriş yapıldı."
+    invalid: "E-posta ya da parola yanlış."
+```
+
+```iyi
+# config/application.iyi
+set_locale "tr"
+```
+
+- `t("errors.too_short", count: 8)` fills `%{count}`. Controllers, views,
+  models, mailers and jobs can call `t` for the application's own keys too.
+- A key the language does not have falls back to Kurt's English; a key no
+  one wrote shows itself, so a missing translation is visible, not fatal.
+- `full_messages` is `errors.format` (`%{attribute} %{message}`) with the
+  field's name from `attributes.<model>.<field>`, or the field humanized.
+  A message on `base` stands alone.
+- `kurt dev`, `test` and `build` read the files into the build: a release
+  binary needs nothing beside it.
+- Every key and its English is in [locale.iyi](locale.iyi).
+
+Not yet: a language per request (from the browser or the user).
 
 ## Mailers
 
@@ -1324,7 +1353,8 @@ Upload `dist/` to GitHub Pages, Netlify, S3 or any web server.
 - A binary release of the CLI; install it from source with `make install`.
 
 Tests send requests to the routes through iyi-web's harness, so middleware
-(sessions, CSRF) is skipped. Fixtures are loaded once per test file, not
+(sessions, CSRF) is skipped. `dispatch(app, "GET", "/search?q=x")` reads the
+part after `?` as the query. Fixtures are loaded once per test file, not
 per test.
 
 ## Development
@@ -1364,6 +1394,9 @@ The model, fixture, authentication, jobs and storage tests pass on both SQLite a
 | `jobs.iyi` | `Job`, `perform_later`, the `kurt_jobs` queue, the worker loop |
 | `mailers.iyi`, `mail_views.iyi` | mailers, `deliveries`, SMTP; the program that finds a mail's views at compile time |
 | `json_writer.iyi` | the JSON that `json(data)` writes |
+| `locale.iyi` | `t`, `set_locale`, Kurt's English messages |
+| `cmd/kurt/locales.iyi` | reads `config/locales/*.yml` into the build |
+| `testing.iyi` | the `dispatch` an application's tests send requests with |
 | `cmd/kurt/exporter.iyi` | `kurt export`'s routes, output files and links |
 | `cmd/kurt/version_check.iyi` | whether an application requires this kurt's own Kurt |
 | `migrator.iyi` | timestamped SQL migrations |

@@ -45,6 +45,7 @@ import web/iyi_web/multipart::{FileUpload}
 import web/iyi_web/router::{Router}
 import datasource::{database, placeholders, postgres?}
 import model/errors::{Errors}
+import locale::{t}
 import model/transactions::{Transaction, session_for}
 
 pub import web/iyi_web/multipart
@@ -197,10 +198,10 @@ pub def check_upload(errors : Errors, name : String, upload : FileUpload?, types
   return if upload.nil?
   type = type_of(clean_filename(upload.filename), upload.content_type)
   if allowed = types
-    errors.add(name, "is not a file of an allowed type (" + allowed.join(", ") + ")") unless allowed.includes?(type)
+    errors.add(name, t("errors.content_type", types: allowed.join(", "))) unless allowed.includes?(type)
   end
   if limit = max_size
-    errors.add(name, "is too large (maximum is " + limit.to_s + " bytes)") if upload.size.to_i64 > limit
+    errors.add(name, t("errors.file_too_large", count: limit)) if upload.size.to_i64 > limit
   end
 end
 

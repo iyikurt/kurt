@@ -1,0 +1,120 @@
+# An application's config/locales/*.yml, read by `kurt dev`, `test` and
+# `build` into the module app/locales, which hands the messages to
+# kurt/locale when the application starts. The files are the YAML a
+# messages table needs: nested keys, each leaf a message, quoted or not:
+#
+#   tr:
+#     errors:
+#       blank: "boş olamaz"   # a comment
+#     authentication:
+#       signed_in: Giriş yapıldı.
+module cmd/kurt/locales
+
+import std/text
+
+# One message: its language, its flat key (`errors.blank`) and its text.
+pub struct Message
+  getter locale : String
+  getter key : String
+  getter text : String
+
+  def initialize(@locale : String, @key : String, @text : String)
+  end
+end
+
+# The messages in *text*, or what is wrong with it, with the line.
+pub def parse_locale(text : String) : Array(Message) | String
+  found = [] of Message
+  path = [] of Tuple(Int32, String)
+  text.lines.each_with_index do |raw, index|
+    line = raw.rstrip
+    stripped = line.lstrip
+    next if stripped.empty? || stripped.starts_with?("#")
+    indent = line.bytesize - stripped.bytesize
+    colon = stripped.index(':')
+    return "line " + (index + 1).to_s + ": expected `key: message` or `key:`" if colon.nil?
+    key = unquote(stripped[0, colon].strip)
+    rest = strip_comment(stripped[colon + 1, stripped.bytesize - colon - 1].strip)
+    while !path.empty? && path.last[0] >= indent
+      path.pop
+    end
+    if rest.empty?
+      path << {indent, key}
+    else
+      return "line " + (index + 1).to_s + ": a message outside a language (`tr:` first)" if path.empty?
+      keys = path.map { |pair| pair[1] }
+      found << Message.new(keys[0], (keys[1, keys.size - 1] + [key]).join("."), unquote(rest))
+    end
+  end
+  found
+end
+
+# A value's text without its quotes; `\"` and `\\` inside double quotes.
+def unquote(value : String) : String
+  # Byte offsets: String#[] and #index count bytes, and a message is
+  # rarely ASCII.
+  if value.bytesize >= 2 && value.starts_with?("\"") && value.ends_with?("\"")
+    value[1, value.bytesize - 2].gsub("\\\"", "\"").gsub("\\\\", "\\")
+  elsif value.bytesize >= 2 && value.starts_with?("'") && value.ends_with?("'")
+    value[1, value.bytesize - 2].gsub("''", "'")
+  else
+    value
+  end
+end
+
+# A value without a ` # comment` after it; a `#` inside quotes stays.
+def strip_comment(value : String) : String
+  if value.starts_with?("\"") || value.starts_with?("'")
+    quote = value[0, 1]
+    at = 1
+    while close = value.index(quote, at)
+      # `\"` inside double quotes is not the end
+      if quote == "\"" && close > 0 && value[close - 1, 1] == "\\"
+        at = close + 1
+        next
+      end
+      return value[0, close + 1]
+    end
+    return value
+  end
+  if mark = value.index(" #")
+    value[0, mark].rstrip
+  else
+    value
+  end
+end
+
+# The language config/application.iyi picks with `set_locale "tr"`, if any.
+pub def chosen_locale(config : String) : String?
+  config.lines.each do |line|
+    stripped = line.strip
+    next unless stripped.starts_with?("set_locale")
+    open = stripped.index('"')
+    next if open.nil?
+    close = stripped.index('"', open + 1)
+    next if close.nil?
+    return stripped[open + 1, close - open - 1]
+  end
+  nil
+end
+
+# The module app/locales: every message, then the language picked, so the
+# models module (which imports this one) and everything after see them.
+pub def locales_module(messages : Array(Message), chosen : String?) : String
+  out = "# Written by kurt from config/locales/*.yml; edit those, not this.\nmodule app/locales\n\nimport kurt/locale::{add_messages, set_locale}\n\n"
+  by_locale = {} of String => Array(Message)
+  messages.each { |message| (by_locale[message.locale] ||= [] of Message) << message }
+  by_locale.each do |locale, list|
+    out += "add_messages(" + literal(locale) + ", [\n"
+    list.each { |message| out += "  {" + literal(message.key) + ", " + literal(message.text) + "},\n" }
+    out += "] of Tuple(String, String))\n"
+  end
+  if locale = chosen
+    out += "set_locale(" + literal(locale) + ")\n"
+  end
+  out
+end
+
+def literal(text : String) : String
+  "\"" + text.gsub("\\", "\\\\").gsub("\"", "\\\"").gsub("#", "\\#").gsub("\n", "\\n") + "\""
+end

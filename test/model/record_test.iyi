@@ -197,7 +197,7 @@ def run_all : Nil | DBError | NotFound | Invalid
   draft = User.new(name: "", email: "x@example.com")
   assert draft.errors.empty?                    # nothing has run yet
   assert draft.save! == false
-  assert draft.errors.full_messages == ["name can't be blank"]
+  assert draft.errors.full_messages == ["Name can't be blank"]
   assert draft.new_record?
   draft.name = "Draft"
   assert draft.save!

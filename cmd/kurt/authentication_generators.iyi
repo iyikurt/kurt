@@ -358,7 +358,7 @@ def auth_sessions_controller(scope : AuthScope, paths : Hash(String, String)?) :
       case found = #{scope.model}.authenticate(form[:#{scope.key}], form[:password])!
       in #{scope.model}
         sign_in(found#{remember})!
-        redirect_to after_sign_in_path_for(found), notice: "Signed in successfully."
+        redirect_to after_sign_in_path_for(found), notice: t("authentication.signed_in")
       in AuthFailure
         flash("alert", found.message)
         #{auth_render("sessions/new", paths, 422)}
@@ -368,7 +368,7 @@ def auth_sessions_controller(scope : AuthScope, paths : Hash(String, String)?) :
     # DELETE #{scope.path}/sign_out
     def destroy
       sign_out(current_#{s})!
-      redirect_to after_sign_out_path_for(nil), notice: "Signed out successfully."
+      redirect_to after_sign_out_path_for(nil), notice: t("authentication.signed_out")
     end
   end
 
@@ -379,9 +379,9 @@ def auth_registrations_controller(scope : AuthScope, paths : Hash(String, String
   s = scope.singular
   created = if scope.has?("confirmation")
               "      token = @#{s}.confirmation_token\n      @#{s}.save!\n      #{scope.mailer}.confirmation_instructions(@#{s}, token).deliver_now!\n" +
-                "      redirect_to \"/\", notice: \"A message with a confirmation link has been sent to your email address. Please follow the link to activate your account.\"\n"
+                "      redirect_to \"/\", notice: t(\"authentication.signed_up_but_unconfirmed\")\n"
             else
-              "      sign_in(@#{s})!\n      redirect_to after_sign_in_path_for(@#{s}), notice: \"Welcome! You have signed up successfully.\"\n"
+              "      sign_in(@#{s})!\n      redirect_to after_sign_in_path_for(@#{s}), notice: t(\"authentication.signed_up\")\n"
             end
   <<-IYI
   # Signing up, and the signed-in user's account.
@@ -419,13 +419,13 @@ def auth_registrations_controller(scope : AuthScope, paths : Hash(String, String
       current = params.require(:#{s})[:current_password]
       unless @#{s}.valid_password?(current)
         @#{s}.assign(account_update_params)
-        @#{s}.errors.add("current_password", current.empty? ? "can't be blank" : "is invalid")
+        @#{s}.errors.add("current_password", t(current.empty? ? "errors.blank" : "errors.invalid"))
         return #{auth_render("registrations/edit", paths, 422)}
       end
       if @#{s}.update(account_update_params)!
         # A new password signs the session in again, under a new id.
         sign_in(@#{s})!
-        redirect_to "/", notice: "Your account has been updated successfully."
+        redirect_to "/", notice: t("authentication.updated")
       else
         #{auth_render("registrations/edit", paths, 422)}
       end
@@ -437,7 +437,7 @@ def auth_registrations_controller(scope : AuthScope, paths : Hash(String, String
         found.destroy!
       end
       sign_out(nil)!
-      redirect_to after_sign_out_path_for(nil), notice: "Bye! Your account has been successfully cancelled. We hope to see you again soon."
+      redirect_to after_sign_out_path_for(nil), notice: t("authentication.destroyed")
     end
 
     private def sign_up_params : Hash(String, String)
@@ -455,9 +455,9 @@ end
 def auth_passwords_controller(scope : AuthScope, paths : Hash(String, String)?) : String
   s = scope.singular
   after = if scope.has?("confirmation")
-            "        if @#{s}.confirmed?\n          sign_in(@#{s})!\n          redirect_to \"/\", notice: \"Your password has been changed successfully. You are now signed in.\"\n        else\n          redirect_to scope_path + \"/sign_in\", notice: \"Your password has been changed successfully.\"\n        end\n"
+            "        if @#{s}.confirmed?\n          sign_in(@#{s})!\n          redirect_to \"/\", notice: t(\"authentication.password_updated\")\n        else\n          redirect_to scope_path + \"/sign_in\", notice: t(\"authentication.password_updated_not_active\")\n        end\n"
           else
-            "        sign_in(@#{s})!\n        redirect_to \"/\", notice: \"Your password has been changed successfully. You are now signed in.\"\n"
+            "        sign_in(@#{s})!\n        redirect_to \"/\", notice: t(\"authentication.password_updated\")\n"
           end
   <<-IYI
   # Forgotten passwords: a mail with a link
@@ -478,7 +478,7 @@ def auth_passwords_controller(scope : AuthScope, paths : Hash(String, String)?) 
   #{auth_limit(scope, "/password")}    if found = #{scope.model}.find_for_authentication(params.require(:#{s})[:#{scope.key}])!
         #{scope.mailer}.reset_password_instructions(found, found.reset_password_token).deliver_now!
       end
-      redirect_to scope_path + "/sign_in", notice: "If your email address exists in our database, you will receive a password recovery link at your email address in a few minutes."
+      redirect_to scope_path + "/sign_in", notice: t("authentication.send_reset_instructions")
     end
 
     # GET #{scope.path}/password/edit?reset_password_token=...
@@ -493,12 +493,12 @@ def auth_passwords_controller(scope : AuthScope, paths : Hash(String, String)?) 
       @reset_password_token = form[:reset_password_token]
       if found = #{scope.model}.with_reset_password_token(@reset_password_token)!
         @#{s} = found
-        if @#{s}.reset_password(form[:password], form[:password_confirmation])!
+        if @#{s}.reset_password(form[:password], form[:password_confirmation]?)!
   #{after}      else
           #{auth_render("passwords/edit", paths, 422)}
         end
       else
-        redirect_to scope_path + "/password/new", alert: "Reset password token is invalid or has expired."
+        redirect_to scope_path + "/password/new", alert: t("authentication.reset_token_invalid")
       end
     end
   end
@@ -526,15 +526,15 @@ def auth_confirmations_controller(scope : AuthScope, paths : Hash(String, String
         found.save!
         #{scope.mailer}.confirmation_instructions(found, token).deliver_now!
       end
-      redirect_to scope_path + "/sign_in", notice: "If your email address exists in our database, you will receive an email with instructions for how to confirm your email address in a few minutes."
+      redirect_to scope_path + "/sign_in", notice: t("authentication.send_confirmation_instructions")
     end
 
     # GET #{scope.path}/confirmation?confirmation_token=...
     def show
       if #{scope.model}.confirm_by_token(params[:confirmation_token])!
-        redirect_to scope_path + "/sign_in", notice: "Your email address has been successfully confirmed."
+        redirect_to scope_path + "/sign_in", notice: t("authentication.confirmed")
       else
-        flash("alert", "Confirmation token is invalid or has expired.")
+        flash("alert", t("authentication.confirmation_token_invalid"))
         #{auth_render("confirmations/new", paths, 422)}
       end
     end
@@ -561,15 +561,15 @@ def auth_unlocks_controller(scope : AuthScope, paths : Hash(String, String)?) : 
       if found && found.access_locked?
         #{scope.mailer}.unlock_instructions(found, found.unlock_token).deliver_now!
       end
-      redirect_to scope_path + "/sign_in", notice: "If your account exists, you will receive an email with instructions for how to unlock it in a few minutes."
+      redirect_to scope_path + "/sign_in", notice: t("authentication.send_unlock_instructions")
     end
 
     # GET #{scope.path}/unlock?unlock_token=...
     def show
       if #{scope.model}.unlock_by_token(params[:unlock_token])!
-        redirect_to scope_path + "/sign_in", notice: "Your account has been unlocked successfully. Please sign in to continue."
+        redirect_to scope_path + "/sign_in", notice: t("authentication.unlocked")
       else
-        flash("alert", "Unlock token is invalid or has expired.")
+        flash("alert", t("authentication.unlock_token_invalid"))
         #{auth_render("unlocks/new", paths, 422)}
       end
     end
@@ -601,7 +601,7 @@ pub def auth_mailer(scope : AuthScope, parent : String, views : Hash(String, Str
               ", views: \"../views/authentication/mailer/" + m[0] + "\""
             end
     html += "\n  def " + m[0] + "(record : " + scope.model + ", token : String)\n    @resource = record\n    @token = token\n"
-    html += "    mail to: record." + scope.key + ", subject: \"" + m[1] + "\"" + where + "\n  end\n"
+    html += "    mail to: record." + scope.key + ", subject: t(\"authentication.mailer." + m[0] + "\")" + where + "\n  end\n"
   end
   html + "end\n"
 end
@@ -715,9 +715,9 @@ pub def auth_view(name : String, key : String, daisy : Bool) : String
       close
   else # shared/_error_messages
     if daisy
-      "<% if resource.errors.any? %>\n<div role=\"alert\" class=\"alert alert-error mb-6\">\n  <div>\n    <p class=\"font-semibold\"><%= pluralize(resource.errors.size, \"error\") %> prohibited this <%= resource_name %> from being saved:</p>\n    <ul class=\"list-disc ml-5\">\n    <% resource.errors.full_messages.each do |message| %><li><%= message %></li><% end %>\n    </ul>\n  </div>\n</div>\n<% end %>\n"
+      "<% if resource.errors.any? %>\n<div role=\"alert\" class=\"alert alert-error mb-6\">\n  <div>\n    <p class=\"font-semibold\"><%= t(\"errors.header\", errors: pluralize(resource.errors.size, \"problem\"), count: resource.errors.size, model: resource_name) %></p>\n    <ul class=\"list-disc ml-5\">\n    <% resource.errors.full_messages.each do |message| %><li><%= message %></li><% end %>\n    </ul>\n  </div>\n</div>\n<% end %>\n"
     else
-      "<% if resource.errors.any? %>\n<div class=\"errors\" role=\"alert\">\n  <p><%= pluralize(resource.errors.size, \"error\") %> prohibited this <%= resource_name %> from being saved:</p>\n  <ul>\n  <% resource.errors.full_messages.each do |message| %><li><%= message %></li><% end %>\n  </ul>\n</div>\n<% end %>\n"
+      "<% if resource.errors.any? %>\n<div class=\"errors\" role=\"alert\">\n  <p><%= t(\"errors.header\", errors: pluralize(resource.errors.size, \"problem\"), count: resource.errors.size, model: resource_name) %></p>\n  <ul>\n  <% resource.errors.full_messages.each do |message| %><li><%= message %></li><% end %>\n  </ul>\n</div>\n<% end %>\n"
     end
   end
 end

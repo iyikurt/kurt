@@ -1,0 +1,148 @@
+# The text Kurt shows people, by key, in the application's language:
+# validation messages, field names, the authentication pages' notices and
+# mail subjects. Kurt's own English is below; an application overrides any
+# of it, or adds its own keys, in `config/locales/<language>.yml`:
+#
+#   tr:
+#     errors:
+#       blank: "boş olamaz"
+#       too_short: "çok kısa (en az %{count} karakter)"
+#     attributes:
+#       user:
+#         email: "E-posta"
+#     authentication:
+#       signed_in: "Giriş yapıldı."
+#
+# and picks the language in config/application.iyi: `set_locale "tr"`.
+# `kurt dev`, `test` and `build` read the files into the build, so a
+# release binary needs none beside it. `t("key")` answers the message, with
+# `%{name}` filled from its arguments; a key no table has answers itself.
+module locale
+
+import std/text
+import std/mutex::{Mutex}
+import inflector::{humanize, underscore}
+
+# Every language's messages, flat: "tr" => {"errors.blank" => "boş olamaz"}.
+TABLES = Mutex.new { {} of String => Hash(String, String) }
+
+# The language `t` answers in.
+CURRENT = Mutex.new { "en" }
+
+# Kurt's own messages, in English: what `t` answers when the application's
+# language has no message for a key.
+def default_message(key : String) : String?
+  case key
+  when "errors.format"                  then "%{attribute} %{message}"
+  when "errors.blank"                   then "can't be blank"
+  when "errors.too_short"               then "is too short (minimum is %{count} characters)"
+  when "errors.too_long"                then "is too long (maximum is %{count} characters)"
+  when "errors.wrong_length"            then "is the wrong length (should be %{count} characters)"
+  when "errors.invalid"                 then "is invalid"
+  when "errors.inclusion"               then "is not included in the list"
+  when "errors.taken"                   then "has already been taken"
+  when "errors.not_a_number"            then "is not a number"
+  when "errors.not_a_date"              then "is not a date"
+  when "errors.not_true_or_false"       then "is not true or false"
+  when "errors.confirmation"            then "doesn't match %{attribute}"
+  when "errors.password_too_long"       then "is too long (maximum is %{count} bytes)"
+  when "errors.header"                  then "%{errors} kept this %{model} from being saved:"
+  when "errors.content_type"            then "is not a file of an allowed type (%{types})"
+  when "errors.file_too_large"          then "is too large (maximum is %{count} bytes)"
+  when "helpers.submit.create"          then "Create %{model}"
+  when "helpers.submit.update"          then "Update %{model}"
+  when "authentication.invalid"         then "Invalid email or password."
+  when "authentication.last_attempt"    then "You have one more attempt before your account is locked."
+  when "authentication.locked"          then "Your account is locked."
+  when "authentication.unconfirmed"     then "You have to confirm your email address before continuing."
+  when "authentication.unauthenticated" then "You need to sign in or sign up before continuing."
+  when "authentication.timeout"         then "Your session expired. Please sign in again to continue."
+  when "authentication.signed_in"       then "Signed in successfully."
+  when "authentication.signed_out"      then "Signed out successfully."
+  when "authentication.signed_up"       then "Welcome! You have signed up successfully."
+  when "authentication.signed_up_but_unconfirmed" then "A message with a confirmation link has been sent to your email address. Please follow the link to activate your account."
+  when "authentication.updated"         then "Your account has been updated successfully."
+  when "authentication.destroyed"       then "Bye! Your account has been successfully cancelled. We hope to see you again soon."
+  when "authentication.send_reset_instructions" then "If your email address exists in our database, you will receive a password recovery link at your email address in a few minutes."
+  when "authentication.reset_token_invalid" then "Reset password token is invalid or has expired."
+  when "authentication.password_updated" then "Your password has been changed successfully. You are now signed in."
+  when "authentication.password_updated_not_active" then "Your password has been changed successfully."
+  when "authentication.send_confirmation_instructions" then "If your email address exists in our database, you will receive an email with instructions for how to confirm your email address in a few minutes."
+  when "authentication.confirmed"       then "Your email address has been successfully confirmed."
+  when "authentication.confirmation_token_invalid" then "Confirmation token is invalid or has expired."
+  when "authentication.send_unlock_instructions" then "If your account exists, you will receive an email with instructions for how to unlock it in a few minutes."
+  when "authentication.unlocked"        then "Your account has been unlocked successfully. Please sign in to continue."
+  when "authentication.unlock_token_invalid" then "Unlock token is invalid or has expired."
+  when "authentication.mailer.confirmation_instructions" then "Confirmation instructions"
+  when "authentication.mailer.reset_password_instructions" then "Reset password instructions"
+  when "authentication.mailer.unlock_instructions" then "Unlock instructions"
+  when "authentication.mailer.email_changed" then "Email Changed"
+  when "authentication.mailer.password_change" then "Password Changed"
+  else                                       nil
+  end
+end
+
+# Adds *entries* (flat keys and messages) to *locale*'s table; a key given
+# again replaces the earlier message. What the build writes from
+# config/locales/*.yml.
+pub def add_messages(locale : String, entries : Array(Tuple(String, String))) : Nil
+  # One message at a time: what the lock's block captures has to be
+  # shareable, which two Strings are and an Array is not. It runs once, at
+  # start.
+  entries.each do |pair|
+    key = pair[0]
+    text = pair[1]
+    TABLES.update do |tables|
+      table = tables[locale]? || {} of String => String
+      table[key] = text
+      tables[locale] = table
+      tables
+    end
+  end
+  nil
+end
+
+# The language `t` answers in from now on: `set_locale "tr"` in
+# config/application.iyi.
+pub def set_locale(locale : String) : Nil
+  CURRENT.update { |_| locale }
+  nil
+end
+
+pub def locale : String
+  found = CURRENT.get { |current| current }
+  found.is_a?(String) ? found : "en"
+end
+
+# The message for *key* in the current language, then in Kurt's English;
+# nil when neither has one.
+pub def message?(key : String) : String?
+  current = locale
+  found = TABLES.get { |tables| (table = tables[current]?) ? table[key]? : nil }
+  return found if found.is_a?(String)
+  default_message(key)
+end
+
+# The message for *key*, with each `%{name}` replaced by *vars*' value:
+# `t("errors.too_short", count: 8)`. A key nobody wrote answers itself, so
+# a missing translation shows on the page instead of failing.
+pub def t(key : String, **vars : **V) : String forall V
+  text = message?(key) || key
+  return text unless text.includes?("%{")
+  {% for name in V.keys %}
+    text = text.gsub({{ "%{" + name.stringify + "}" }}, vars[{{ name.symbolize }}].to_s)
+  {% end %}
+  text
+end
+
+# What a field is called on the page: `attributes.<model>.<field>` when the
+# application wrote one, the field's name humanized when not (`user_id` is
+# "User", `email` is "Email").
+pub def attribute_name(model : String, field : String) : String
+  message?("attributes." + underscore(model) + "." + field) || humanize(field)
+end
+
+# What a model is called on the page: `models.<model>`, or its name.
+pub def model_name(model : String) : String
+  message?("models." + underscore(model)) || humanize(underscore(model))
+end

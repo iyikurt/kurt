@@ -6,6 +6,7 @@ import std/text
 import std/time::{Time}
 import db/db/value::{DBValue}
 import model/errors::{CastError}
+import locale::{t}
 
 # A number a calculation answered, as a Float64 (0.0 for NULL).
 pub def number(value : DBValue) : Float64
@@ -72,20 +73,20 @@ end
 
 pub def cast(raw : String, type : Int64.class) : Int64 | CastError
   text = raw.strip
-  return CastError.new("can't be blank") if text.empty?
-  text.to_i64? || CastError.new("is not a number")
+  return CastError.new(t("errors.blank")) if text.empty?
+  text.to_i64? || CastError.new(t("errors.not_a_number"))
 end
 
 pub def cast(raw : String, type : Int32.class) : Int32 | CastError
   text = raw.strip
-  return CastError.new("can't be blank") if text.empty?
-  text.to_i? || CastError.new("is not a number")
+  return CastError.new(t("errors.blank")) if text.empty?
+  text.to_i? || CastError.new(t("errors.not_a_number"))
 end
 
 pub def cast(raw : String, type : Float64.class) : Float64 | CastError
   text = raw.strip
-  return CastError.new("can't be blank") if text.empty?
-  text.to_f? || CastError.new("is not a number")
+  return CastError.new(t("errors.blank")) if text.empty?
+  text.to_f? || CastError.new(t("errors.not_a_number"))
 end
 
 # A checkbox sends "1" (with a hidden "0" before it), and nothing at all
@@ -94,19 +95,24 @@ pub def cast(raw : String, type : Bool.class) : Bool | CastError
   case raw.strip.downcase
   when "1", "true", "on", "yes"     then true
   when "0", "false", "off", "no", "" then false
-  else                                    CastError.new("is not true or false")
+  else                                    CastError.new(t("errors.not_true_or_false"))
   end
 end
 
 # What a datetime-local or date input sends, and the database's own text.
 pub def cast(raw : String, type : Time.class) : Time | CastError
   text = raw.strip
-  return CastError.new("can't be blank") if text.empty?
-  ["%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"].each do |pattern|
+  return CastError.new(t("errors.blank")) if text.empty?
+  # A form's datetime-local and date inputs, and what databases write as
+  # text: SQLite keeps fractions of a second (`2026-11-28 13:47:13.060`), and
+  # an offset may follow.
+  ["%Y-%m-%dT%H:%M:%S.%N%:z", "%Y-%m-%dT%H:%M:%S%:z", "%Y-%m-%d %H:%M:%S.%N%:z", "%Y-%m-%d %H:%M:%S%:z",
+   "%Y-%m-%dT%H:%M:%S.%N", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M",
+   "%Y-%m-%d %H:%M:%S.%N", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"].each do |pattern|
     parsed = Time.parse_utc(text, pattern)
     return parsed if parsed.is_a?(Time)
   end
-  CastError.new("is not a date")
+  CastError.new(t("errors.not_a_date"))
 end
 
 # A value given to `new` as the field's type: an Int32 widens to Int64.

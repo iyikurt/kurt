@@ -138,9 +138,9 @@ assert dispatch(app, "GET", "/files/nothex/x.png").response.status_code == 404
 before = Profile.count.as(Int64)
 res = post_form(app, multipart([{"profile[name]", "Bob"}], [{"profile[avatar]", "x.gif", "image/gif", "GIF89a"}]))
 assert res.status_code == 422
-assert res.body.includes?("avatar is not a file of an allowed type")
+assert res.body.includes?("Avatar is not a file of an allowed type")
 res = post_form(app, multipart([{"profile[name]", "Bob"}], [{"profile[avatar]", "big.png", "image/png", "x" * 2000}]))
-assert res.body.includes?("avatar is too large")
+assert res.body.includes?("Avatar is too large")
 assert Profile.count.as(Int64) == before
 
 # no file chosen: the browser sends an empty part, which is no upload

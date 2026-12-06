@@ -34,6 +34,7 @@ import schema::{Table, introspect, to_json, parse, find}
 import fixtures::{FixtureSet, read_fixture_sets}
 import cmd/kurt/exporter::{get_paths, output_file, local_links}
 import cmd/kurt/version_check::{version_mismatch}
+import cmd/kurt/locales::{Message, parse_locale, chosen_locale, locales_module}
 import inflector::{pluralize, singularize}
 
 VERSION = ::Kurt::Version::VERSION
@@ -911,6 +912,19 @@ def emit(path : String, contents : String) : Nil
   File.write(path, contents)
 end
 
+# The messages in config/locales/*.yml, in file order.
+def read_locales : Array(Message)
+  messages = [] of Message
+  return messages unless Dir.exists?("config/locales")
+  Dir.entries("config/locales").select { |f| f.ends_with?(".yml") }.sorted.each do |file|
+    case parsed = parse_locale(File.read("config/locales/" + file))
+    in Array(Message) then parsed.each { |message| messages << message }
+    in String         then fail("config/locales/" + file + ": " + parsed)
+    end
+  end
+  messages
+end
+
 # The application's files, as the modules iyi compiles, in .kurt/build.
 # Answers the entry file's path.
 def build_app(name : String, tests : Bool = false) : String
@@ -934,6 +948,7 @@ def build_app(name : String, tests : Bool = false) : String
   unless missing.empty?
     STDERR.puts "kurt: no table in " + SCHEMA + " for " + missing.join(", ") + ": run `kurt db:migrate` (a model's fields come from its table)"
   end
+  emit(BUILD + "/app/locales.iyi", locales_module(read_locales, chosen_locale(File.exists?("config/application.iyi") ? File.read("config/application.iyi") : "")))
   emit(BUILD + "/app/models.iyi", models_module(models, tables, root + "/" + SCHEMA))
   model_names = [] of String
   models.each { |source| model_tables(source.text).each { |pair| model_names << pair[0] } }

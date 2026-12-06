@@ -375,9 +375,9 @@ end
 def error_summary(names : Names, daisy : Bool) : String
   record = "@" + names.singular
   if daisy
-    "<% if " + record + ".errors.any? %>\n<div role=\"alert\" class=\"alert alert-error mb-6\">\n  <div>\n    <p class=\"font-semibold\"><%= pluralize(" + record + ".errors.size, \"problem\") %> kept this " + names.human.downcase + " from being saved:</p>\n    <ul class=\"list-disc ml-5\">\n    <% " + record + ".errors.full_messages.each do |message| %>\n      <li><%= message %></li>\n    <% end %>\n    </ul>\n  </div>\n</div>\n<% end %>\n\n"
+    "<% if " + record + ".errors.any? %>\n<div role=\"alert\" class=\"alert alert-error mb-6\">\n  <div>\n    <p class=\"font-semibold\"><%= t(\"errors.header\", errors: pluralize(" + record + ".errors.size, \"problem\"), count: " + record + ".errors.size, model: model_name(\"" + names.model + "\").downcase) %></p>\n    <ul class=\"list-disc ml-5\">\n    <% " + record + ".errors.full_messages.each do |message| %>\n      <li><%= message %></li>\n    <% end %>\n    </ul>\n  </div>\n</div>\n<% end %>\n\n"
   else
-    "<% if " + record + ".errors.any? %>\n<div class=\"errors\" role=\"alert\">\n  <p><%= pluralize(" + record + ".errors.size, \"problem\") %> kept this " + names.human.downcase + " from being saved:</p>\n  <ul>\n  <% " + record + ".errors.full_messages.each do |message| %>\n    <li><%= message %></li>\n  <% end %>\n  </ul>\n</div>\n<% end %>\n\n"
+    "<% if " + record + ".errors.any? %>\n<div class=\"errors\" role=\"alert\">\n  <p><%= t(\"errors.header\", errors: pluralize(" + record + ".errors.size, \"problem\"), count: " + record + ".errors.size, model: model_name(\"" + names.model + "\").downcase) %></p>\n  <ul>\n  <% " + record + ".errors.full_messages.each do |message| %>\n    <li><%= message %></li>\n  <% end %>\n  </ul>\n</div>\n<% end %>\n\n"
   end
 end
 
@@ -1167,7 +1167,8 @@ pub def agents_md(app : String) : String
   ## Controllers
 
   - `render "posts/index"` renders app/views/posts/index.eiy in layouts/application.eiy
-    (`layout: "admin"`, `layout: false`). A template renders a partial with `render "_form.eiy"`.
+    (`layout: "admin"`, `layout: false`). A template renders a partial with `render "_form.eiy"`,
+    `render "_post.eiy", post: post`, or `render "_card.eiy", collection: @posts, as: :post`.
   - An action calls models with `!`. The framework answers NotFound with 404, Invalid with 422,
     Unauthorized with a redirect to /users/sign_in (401 for JSON), Forbidden with 403, DBError with 503.
   - Strong parameters: forms send `post[title]`, and
@@ -1180,8 +1181,11 @@ pub def agents_md(app : String) : String
     record, or hands Invalid up (422).
   - `params[:id]` ("" when missing), `params[:q]?` (nil when missing); `Post.find(params[:id])`
     and `paginate(params[:page]?)` take the text as it is (not a number: 404 / page 1).
-  - `redirect_to path, notice: "..."`, `flash("alert", "...")`, `path_to(record)`, `json(data)`,
-    `wants_json?`, `session`.
+  - `redirect_to path, notice: "..."`, `flash("alert", "...")`, `path_to(record)`, `json(data)`
+    (a model, Hash, Array or NamedTuple: `json({ok: true})`), `wants_json?`, `session`.
+  - Text people read goes through `t("key", count: 3)`; the application's language is
+    config/locales/<lang>.yml (nested keys: errors.blank, attributes.<model>.<field>,
+    authentication.signed_in...) and `set_locale "tr"` in config/application.iyi.
   - `before_action :require_login, except: [:index, :show]`; a filter stops the action by
     answering Unauthorized, Forbidden, NotFound or DBError (a Halt); any other answer runs it.
   - Scaffolds load the record in a filter:
