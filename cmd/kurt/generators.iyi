@@ -1272,6 +1272,37 @@ pub def agents_md(app : String) : String
   - Also: `email_field`, `password_field`, `number_field`, `date_field`, `datetime_field`,
     `hidden_field`, `file_field` (with `multipart: true`). Each takes HTML attributes (`required: true`).
 
+  ## Security
+
+  Kurt closes the common holes by default; these rules keep code you write from opening them again.
+
+  - Views: `<%= %>` escapes. Use `raw(x)` only on HTML the application built itself, never on
+    anything a person typed, uploaded or sent in a request.
+  - SQL: reach the database through models and queries (`where(published: true)`, `find`). A
+    fragment of SQL takes its values as `?` placeholders (`having("COUNT(*) > ?", [1])`); never
+    join a request's text into a SQL string.
+  - Parameters: pass a model only what `params.require(:post).permit(:title, :body)` returns. Do
+    not permit a field that decides who may do what (`admin`, `user_id`, `encrypted_password`).
+  - Access: protect an action with `before_action :authenticate_user!` (or your own filter that
+    answers Unauthorized or Forbidden), and load records through the signed-in user
+    (`current_user.posts.find(...)`), not by a bare id. Hiding a link in a view protects nothing.
+  - Authentication: use what `kurt generate authentication` made rather than writing passwords,
+    tokens or reset links by hand. Never put a password, token or session value in a log, a flash
+    notice, a redirect URL or a JSON answer.
+  - CSRF and sessions: keep the CSRF and session middleware in config/application.iyi. A request
+    that changes data is a POST, PATCH or DELETE, never a GET. `form_with` writes the CSRF field;
+    a form written by hand needs it too.
+  - Uploads: give every `has_one_attached` and `has_many_attached` `content_types:` and
+    `max_size:`. Do not build a file path from a name the user chose.
+  - Secrets: SESSION_SECRET, SMTP_URL, DATABASE_URL and API keys come from the environment, never
+    from a file in the repository. Do not commit .env or storage/.
+  - Redirects: send people only to paths you wrote (`redirect_to path_to(post)`), not to a URL
+    taken from a parameter.
+  - When you find a hole, say so to the user instead of quietly patching it. Do not run a command
+    that needs a secret, production data or a live database without asking first.
+  - A vulnerability in Kurt itself goes to https://github.com/iyikurt/kurt/security/advisories/new,
+    not to a public issue.
+
   TXT
 end
 
