@@ -1,0 +1,48 @@
+module test/cmd/kurt/generators/application_test
+
+import std/text
+import cmd/kurt/generators/fields::*
+import cmd/kurt/generators/application::*
+
+post = Names.new("Post")
+
+# routes: appended once
+routes = append_route(append_route(routes_file, "resources \"posts\", PostsController"), "resources \"posts\", PostsController")
+assert routes.lines.count { |l| l == "resources \"posts\", PostsController" } == 1
+assert routes.ends_with?("root HomeController, :index\nresources \"posts\", PostsController\n")
+
+# the Kurt logo: favicon and welcome page
+assert layout_view("blog").includes?("<link rel=\"icon\" href=\"/icon.svg\"")
+assert home_view("blog").includes?("<img src=\"/icon.svg\" alt=\"Kurt\"")
+
+# with daisyUI
+assert layout_view("blog", true).includes?("<ul class=\"menu menu-horizontal gap-1\"><!-- kurt:nav --></ul>")
+assert layout_view("blog", true).includes?("alert alert-success")
+assert layout_view("blog", true).includes?("data-theme-toggle")
+assert layout_view("blog", true).includes?("localStorage.getItem(\"theme\")")
+assert !layout_view("blog").includes?("data-theme-toggle")
+assert home_view("blog", true).includes?("mockup-code")
+assert nav_link(post, true) == "<li><a href=\"/posts\">Posts</a></li>"
+assert nav_link(post) == "<a href=\"/posts\">Posts</a>"
+assert gitignore(true).includes?("/public/assets/app.css")
+assert !gitignore.includes?("app.css")
+assert application_controller(true).includes?("  form_style :daisyui\n")
+assert !application_controller.includes?("form_style")
+
+# db/seeds.iyi for a new application
+assert seeds_file.includes?("find_or_create_by(email: \"ada@example.com\")")
+
+# a new application's config: its own secret in production, hardened defaults
+config = application_config("abc")
+assert config.includes?("SECRET = session_secret(\"abc\")")
+assert config.includes?("use SecurityHeadersHandler.new(strict_transport_security: production? ? \"max-age=31536000\" : nil), 0")
+assert config.includes?("use SessionHandler.new(SECRET, secure: production?)")
+assert config.includes?("use RequestIdHandler.new")
+
+# iyi.mod: Kurt as the package it is published as, imported as `kurt/...`
+released = mod_file("blog", nil, "0.2.0")
+assert released.includes?("module blog\n")
+assert released.includes?("require github.com/iyikurt/kurt v0.2.0 as kurt\n")
+assert !released.includes?("replace")
+local = mod_file("blog", "/src/kurt")
+assert local.includes?("replace github.com/iyikurt/kurt => /src/kurt\n")

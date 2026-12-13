@@ -26,7 +26,7 @@ import controllers/error_pages::*
 import storage/attachments::*
 import storage/attached::*
 import storage/routes::*
-import cmd/kurt/generators::{attachments_migration}
+import cmd/kurt/generators/model::{attachments_migration}
 
 pub class Profile
   property name : String

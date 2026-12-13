@@ -27,8 +27,19 @@ import db/db/errors::{DBError}
 import support/environment::{database_url, postgres_url?}
 import databases/migrator::{migrate, rollback, status, MigrationError, Migration}
 import support/inflector::{underscore, camelize}
-import cmd/kurt/generators::*
-import cmd/kurt/authentication_generators::*
+import cmd/kurt/generators/fields::*
+import cmd/kurt/generators/application::*
+import cmd/kurt/generators/stylesheet::*
+import cmd/kurt/generators/model::*
+import cmd/kurt/generators/scaffold::*
+import cmd/kurt/generators/mailer::*
+import cmd/kurt/generators/job::*
+import cmd/kurt/generators/agents::*
+import cmd/kurt/generators/authentication/scopes::*
+import cmd/kurt/generators/authentication/controllers::*
+import cmd/kurt/generators/authentication/views::*
+import cmd/kurt/generators/authentication/mailer::*
+import cmd/kurt/generators/authentication/test::*
 import cmd/kurt/autoload::*
 import databases/schema::{Table, introspect, to_json, parse, find}
 import testing/fixtures::{FixtureSet, read_fixture_sets}

@@ -1,0 +1,81 @@
+module test/cmd/kurt/generators/scaffold_test
+
+import std/text
+import cmd/kurt/generators/fields::*
+import cmd/kurt/generators/scaffold::*
+
+post = Names.new("Post")
+user_ref = [Field.new("title", "string"), Field.new("user", "references")]
+
+# controllers have no header
+assert scaffold_controller(post, user_ref).starts_with?("class PostsController < ApplicationController\n")
+controller = scaffold_controller(post, user_ref)
+assert controller.includes?("render \"posts/index\"")
+assert controller.includes?("  before_action :set_post, only: [:show, :edit, :update, :destroy]\n")
+assert controller.includes?("    @post = Post.new(post_params)\n    if @post.save!\n      redirect_to path_to(@post), notice: \"Post was created.\"\n    else\n      render \"posts/new\", status: 422\n    end\n")
+assert controller.includes?("    if @post.update(post_params)!\n")
+assert controller.includes?("  private def set_post\n    @post = Post.find(params[:id])!\n  end\n")
+assert controller.split("Post.find").size == 2       # only in the filter
+assert !controller.includes?("@post :")              # declared by convention
+assert controller.includes?(".paginate(params[:page]?, per: 25)")
+assert !controller.includes?("_param(")
+assert controller.includes?("  private def post_params : Hash(String, String)\n    params.require(:post).permit(:title, :user_id)\n  end\n")
+assert !controller.includes?("assign")
+assert !controller.includes?("Invalid")
+assert !controller.includes?("Halt")
+assert !controller.includes?("Errors.new")
+assert form_view(post, user_ref).includes?("<% if @post.errors.any? %>")
+assert form_view(post, user_ref).includes?("<% form_with model: @post, class: \"form\" do |f| %>")
+assert form_view(post, user_ref).includes?("<%= f.label :title %>\n    <%= f.text_field :title %>")
+assert form_view(post, user_ref).includes?("<%= f.submit class: \"button\" %>")
+assert !form_view(post, user_ref).includes?("csrf_field")          # form_with writes it
+
+# a reference to a model with a label is a select, and shown by its label
+labels = {"User" => "name"}
+form = form_view(post, user_ref, labels)
+assert form.includes?("<%= f.select :user_id, @users.map { |option| {option.name, option.id} }, prompt: \"Select a user\" %>")
+with_list = scaffold_controller(post, user_ref, labels)
+assert with_list.includes?("  before_action :set_users, only: [:new, :create, :edit, :update]\n")
+assert with_list.includes?("  private def set_users\n    @users = User.order(:name).all!\n  end\n")
+assert with_list.includes?("@posts = Post.includes(:user).order_desc(:id).paginate(")   # names load with the rows
+assert controller.includes?("@posts = Post.order_desc(:id).paginate(")                    # no label: nothing to load
+assert !form_view(post, user_ref).includes?("f.select")     # no label: a number field
+assert form_view(post, user_ref).includes?("<%= f.number_field :user_id %>")
+bool_form = form_view(post, [Field.new("published", "bool"), Field.new("body", "text"), Field.new("at", "time")])
+assert bool_form.includes?("<label class=\"check\"><%= f.check_box :published %> Published</label>")
+assert bool_form.includes?("<%= f.text_area :body, rows: 8 %>")
+assert bool_form.includes?("<%= f.datetime_field :at %>")
+assert show_view(post, user_ref, labels).includes?("<dt>User</dt>\n  <dd><% if (user = @post.user?).is_a?(User) %><%= user.name %><% end %></dd>")
+assert index_view(post, user_ref, labels).includes?("<% if (user = post.user?).is_a?(User) %><%= user.name %><% end %>")
+
+# with daisyUI
+daisy_form = form_view(post, user_ref, labels, true)
+assert daisy_form.includes?("<% form_with model: @post, class: \"card bg-base-100 shadow-sm\" do |f| %>")
+assert daisy_form.includes?("<fieldset class=\"fieldset\">\n      <%= f.label :title %>\n      <%= f.text_field :title %>\n    </fieldset>")
+assert daisy_form.includes?("alert alert-error")
+assert daisy_form.includes?("<%= f.submit %>")
+assert index_view(post, user_ref, labels, true).includes?("<table class=\"table\">")
+assert show_view(post, user_ref, labels, true).includes?("card-actions")
+assert new_view(post, true).includes?("<h1 class=\"text-3xl font-bold mb-6\">New post</h1>")
+assert edit_view(post, true).includes?("<%= link_to \"Show\", path_to(@post), class: \"link\" %>")
+# deletes are button_to forms, links link_to
+plain_index = index_view(post, user_ref, labels)
+assert plain_index.includes?("<%= button_to \"Delete\", path_to(post), method: :delete, class: \"link danger\", confirm: \"Delete this post?\" %>")
+assert plain_index.includes?("<%= link_to \"New post\", \"/posts/new\", class: \"button\" %>")
+assert !plain_index.includes?("_method")
+assert show_view(post, user_ref, labels).includes?("<%= button_to \"Delete this post\"")
+assert !form_view(post, user_ref, labels).includes?("btn")          # --css none: plain classes
+
+# an attachment field: a file field, and the upload given to the record
+photo = Names.new("Photo")
+photo_fields = parse_fields(["title:string", "image:attachment"]).as(Array(Field))
+photo_controller = scaffold_controller(photo, photo_fields)
+assert photo_controller.includes?("    @photo.image = uploaded_file(:photo, :image)\n")
+assert photo_controller.includes?("permit(:title)")
+assert form_view(photo, photo_fields).includes?("<% form_with model: @photo, multipart: true, class: \"form\" do |f| %>")
+assert form_view(photo, photo_fields, daisy: true).includes?("<%= f.file_field :image %>")
+assert show_view(photo, photo_fields).includes?("<% if (file = @photo.image.attachment).is_a?(Attachment) %>")
+assert !index_view(photo, photo_fields).includes?("image")
+
+# the test
+assert scaffold_test("blog", Names.new("User"), [Field.new("email", "string")]).includes?("user%5Bemail%5D=example%40example.com")

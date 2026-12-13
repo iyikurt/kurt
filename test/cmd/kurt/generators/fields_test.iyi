@@ -1,0 +1,30 @@
+module test/cmd/kurt/generators/fields_test
+
+import std/text
+import cmd/kurt/generators/fields::*
+
+# names
+names = Names.new("BlogPost")
+assert names.model == "BlogPost"
+assert names.singular == "blog_post"
+assert names.plural == "blog_posts"
+assert names.controller == "BlogPostsController"
+assert names.controller_file == "app/controllers/blog_posts_controller.iyi"
+assert Names.new("posts").model == "Post"
+
+# fields
+case fields = parse_fields(["title:string", "body:text", "user:references", "published:boolean", "views:integer", "slug"])
+in Array(Field)
+  assert fields.map(&.column) == ["title", "body", "user_id", "published", "views", "slug"]
+  assert fields.map(&.iyi_type) == ["String", "String", "Int64", "Bool", "Int64", "String"]
+  assert fields[2].reference?
+in String
+  assert false
+end
+assert parse_fields(["x:blob"]).is_a?(String)
+assert parse_fields(["id:int"]).is_a?(String)
+
+# an attachment
+photo_fields = parse_fields(["title:string", "image:attachment"]).as(Array(Field))
+assert photo_fields[1].attachment?
+assert normalize_kind("file") == "attachment"

@@ -1,0 +1,49 @@
+module test/cmd/kurt/generators/model_test
+
+import std/text
+import cmd/kurt/generators/fields::*
+import cmd/kurt/generators/model::*
+
+post = Names.new("Post")
+user_ref = [Field.new("title", "string"), Field.new("user", "references")]
+
+# model file: a reference to a known model is a belongs_to, an unknown one a hint
+known = model_file(post, user_ref, ["User"])
+assert known.starts_with?("class Post < ApplicationRecord\n")
+assert known.includes?("  belongs_to user : User\n")
+assert known.includes?("  validates :title, :user_id, presence: true\n")
+assert !known.includes?("def validate")
+assert model_file(post, user_ref, [] of String).includes?("  validates :title, presence: true\n")
+assert !known.includes?("derive")
+assert !known.includes?("property")
+assert model_file(Names.new("Tag"), [Field.new("count", "int")], [] of String) == "class Tag < ApplicationRecord\nend\n"
+unknown = model_file(post, user_ref, [] of String)
+assert unknown.includes?("  # belongs_to user : User")
+
+# has_many goes after the referenced model's fields, set apart from them
+user = "class User < ApplicationRecord\n  property name : String\n\n  def validate(errors : Errors) : Nil\n  end\nend\n"
+updated = add_has_many(user, post)
+assert updated == "class User < ApplicationRecord\n  property name : String\n\n  has_many posts : Post\n\n  def validate(errors : Errors) : Nil\n  end\nend\n"
+assert add_has_many(updated, post) == updated
+
+# a model with no field lines: first in the class
+assert add_has_many("class User < ApplicationRecord\nend\n", post) == "class User < ApplicationRecord\n  has_many posts : Post\nend\n"
+assert add_has_many("class User < ApplicationRecord\n  def x : Nil\n  end\nend\n", post) == "class User < ApplicationRecord\n  has_many posts : Post\n\n  def x : Nil\n  end\nend\n"
+assert add_has_many(add_has_many(updated, Names.new("Comment")), post).split("has_many").size == 3
+
+# migrations per dialect
+sqlite = create_table_migration(post, user_ref, false)
+assert sqlite.includes?("id INTEGER PRIMARY KEY")
+assert sqlite.includes?("created_at DATETIME NOT NULL")
+assert create_table_migration(post, [Field.new("published", "bool")], false).includes?("published BOOLEAN NOT NULL")
+assert sqlite.includes?("CREATE INDEX posts_user_id ON posts (user_id);")
+assert sqlite.includes?("-- down\nDROP TABLE posts;")
+assert create_table_migration(post, user_ref, true).includes?("id BIGSERIAL PRIMARY KEY")
+
+# an attachment field: no column, a has_one_attached
+photo = Names.new("Photo")
+photo_fields = parse_fields(["title:string", "image:attachment"]).as(Array(Field))
+assert model_file(photo, photo_fields, [] of String).includes?("  has_one_attached :image\n")
+assert !create_table_migration(photo, photo_fields, false).includes?("image")
+assert attachments_migration(false).includes?("CREATE UNIQUE INDEX kurt_attachments_key ON kurt_attachments (key);")
+assert attachments_migration(true).includes?("  record_id BIGINT NOT NULL,")

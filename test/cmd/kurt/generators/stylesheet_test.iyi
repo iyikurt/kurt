@@ -1,0 +1,11 @@
+module test/cmd/kurt/generators/stylesheet_test
+
+import std/text
+import cmd/kurt/generators/stylesheet::*
+
+assert tailwind_css.includes?("@import \"tailwindcss\" source(none);")
+assert tailwind_css.includes?("@source \"../../views/**/*.eiy\";\n@source inline(\"input input-error")
+assert with_form_classes(tailwind_css).nil?
+assert with_form_classes("@source \"../../views/**/*.eiy\";\n").as(String).includes?("@source inline(")
+assert tailwind_css.includes?("@plugin \"./daisyui.mjs\"")
+assert tailwind_css.includes?("themes: light --default, dracula --prefersdark;")

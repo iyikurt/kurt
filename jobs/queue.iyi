@@ -5,7 +5,7 @@
 #   job = claim("worker-1")!                    # the next job due, or nil
 #   complete(job)! / failed(job, "why", 5)!
 #
-# `kurt generate job` writes the table's migration (cmd/kurt/generators.iyi).
+# `kurt generate job` writes the table's migration (cmd/kurt/generators/job.iyi).
 #
 # `claim` uses FOR UPDATE SKIP LOCKED on PostgreSQL, so several workers share
 # the queue. A failed job is tried again after 3, 18, 83, 258... seconds

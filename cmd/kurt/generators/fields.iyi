@@ -1,0 +1,125 @@
+# Reads what `kurt generate` is given: a model's name and its fields.
+#
+#   names = Names.new("BlogPost")                      # blog_post, blog_posts, BlogPostsController
+#   parse_fields(["title:string", "user:references"])  # Array(Field), or why not
+module cmd/kurt/generators/fields
+
+import std/text
+import std/time::{Time}
+import support/inflector::{pluralize, singularize, underscore, camelize, humanize}
+
+# One `name:type` argument of `generate scaffold`.
+pub class Field
+  getter name : String
+  getter kind : String
+
+  def initialize(@name : String, @kind : String)
+  end
+
+  # `user:references` is the column `user_id`.
+  def column : String
+    reference? ? @name + "_id" : @name
+  end
+
+  def reference? : Bool
+    @kind == "references"
+  end
+
+  # `avatar:attachment`: no column, a `has_one_attached`.
+  def attachment? : Bool
+    @kind == "attachment"
+  end
+
+  def iyi_type : String
+    case @kind
+    when "string", "text"     then "String"
+    when "int", "references"  then "Int64"
+    when "float"              then "Float64"
+    when "bool"               then "Bool"
+    when "time"               then "Time"
+    else                           "String"
+    end
+  end
+
+  def sql_type(postgres : Bool) : String
+    case @kind
+    when "string"            then postgres ? "VARCHAR(255) NOT NULL DEFAULT ''" : "TEXT NOT NULL DEFAULT ''"
+    when "text"              then "TEXT NOT NULL DEFAULT ''"
+    when "int", "references" then postgres ? "BIGINT NOT NULL DEFAULT 0" : "INTEGER NOT NULL DEFAULT 0"
+    when "float"             then postgres ? "DOUBLE PRECISION NOT NULL DEFAULT 0" : "REAL NOT NULL DEFAULT 0"
+    when "bool"              then postgres ? "BOOLEAN NOT NULL DEFAULT FALSE" : "BOOLEAN NOT NULL DEFAULT 0"
+    when "time"              then postgres ? "TIMESTAMPTZ NOT NULL DEFAULT now()" : "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP"
+    else                          "TEXT NOT NULL DEFAULT ''"
+    end
+  end
+
+  def label : String
+    humanize(column)
+  end
+end
+
+# Returns a field's type, from any of the spellings people reach for, or nil.
+pub def normalize_kind(kind : String) : String?
+  case kind.downcase
+  when "string", "str"                                  then "string"
+  when "text"                                           then "text"
+  when "int", "integer", "int64", "int32", "bigint"     then "int"
+  when "float", "float64", "decimal", "double", "real" then "float"
+  when "bool", "boolean"                                then "bool"
+  when "time", "datetime", "timestamp"                  then "time"
+  when "references", "reference", "belongs_to", "ref"   then "references"
+  when "attachment", "file", "image"                    then "attachment"
+  else                                                       nil
+  end
+end
+
+# Parses `title:string body:text user:references`. A field with no type is
+# a string; an unknown type is an error naming it.
+pub def parse_fields(args : Array(String)) : Array(Field) | String
+  fields = [] of Field
+  args.each do |arg|
+    parts = arg.split(":")
+    name = underscore(parts[0])
+    return "a field needs a name: " + arg if name.empty?
+    return "`" + name + "` is a column Kurt writes itself" if ["id", "created_at", "updated_at"].includes?(name)
+    raw = parts.size > 1 ? parts[1] : "string"
+    kind = normalize_kind(raw)
+    return "unknown type `" + raw + "` in " + arg + ": use string, text, int, float, bool, time, references or attachment" if kind.nil?
+    fields << Field.new(name, kind)
+  end
+  fields
+end
+
+# Names derived from the model's: Post, post, posts, PostsController.
+pub class Names
+  getter model : String
+  getter singular : String
+  getter plural : String
+
+  def initialize(name : String)
+    @model = camelize(singularize(underscore(name)))
+    @singular = underscore(@model)
+    @plural = pluralize(@singular)
+  end
+
+  def controller : String
+    camelize(@plural) + "Controller"
+  end
+
+  def controller_file : String
+    "app/controllers/" + @plural + "_controller.iyi"
+  end
+
+  def controller_module : String
+    "app/controllers/" + @plural + "_controller"
+  end
+
+  def human : String
+    humanize(@singular)
+  end
+end
+
+# Returns the number a migration's file name starts with.
+pub def timestamp(now : Time) : String
+  now.to_s("%Y%m%d%H%M%S")
+end

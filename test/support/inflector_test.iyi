@@ -1,0 +1,18 @@
+module test/support/inflector_test
+
+import std/text
+import support/inflector::*
+
+assert pluralize("post") == "posts"
+assert pluralize("category") == "categories"
+assert pluralize("day") == "days"
+assert pluralize("box") == "boxes"
+assert pluralize("person") == "people"
+assert singularize("categories") == "category"
+assert singularize("people") == "person"
+assert singularize("boxes") == "box"
+assert singularize("posts") == "post"
+assert underscore("BlogPost") == "blog_post"
+assert camelize("blog_post") == "BlogPost"
+assert humanize("user_id") == "User"
+assert humanize("comments_count") == "Comments count"

@@ -10,7 +10,8 @@ PG_URL ?= postgres://localhost/kurt_test
 
 # What bin/kurt is built from; a new folder has to be added here. `find` would
 # do it alone, but cmd.exe has another command by that name.
-SOURCES = $(wildcard *.iyi support/*.iyi databases/*.iyi testing/*.iyi cmd/kurt/*.iyi)
+SOURCES = $(wildcard *.iyi support/*.iyi databases/*.iyi testing/*.iyi cmd/kurt/*.iyi cmd/kurt/generators/*.iyi \
+          cmd/kurt/generators/authentication/*.iyi)
 
 ifeq ($(OS),Windows_NT)
 # make may run these under cmd.exe, which has no `mkdir -p` or `ln`, and

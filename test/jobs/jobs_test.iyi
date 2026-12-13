@@ -13,7 +13,7 @@ import models/associations::*
 import jobs/job::*
 import jobs/queue::*
 import jobs/worker::*
-import cmd/kurt/generators::{jobs_table_sql}
+import cmd/kurt/generators/job::{jobs_table_sql}
 
 pub class Person
   property name : String

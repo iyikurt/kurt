@@ -1,0 +1,91 @@
+# Writes the test `kurt generate authentication` adds.
+module cmd/kurt/generators/authentication/test
+
+import std/text
+import cmd/kurt/generators/authentication/scopes::{AuthScope}
+
+# The password the generated test signs up with.
+pub AUTH_TEST_PASSWORD = "password123"
+
+# Returns test/authentication_test.iyi: sign-up, sign-in and what the scope's
+# modules add, through the routes.
+pub def auth_test(scope : AuthScope) : String
+  s = scope.singular
+  k = scope.key
+  extra = scope.fields.map { |f| "&" + s + "%5B" + f + "%5D=New" }.join
+  confirm = if scope.has?("confirmation")
+              <<-IYI
+              # confirmation: not signed in until the link in the mail is followed
+              assert dispatch(app, with_cookie(http_request("GET", "#{scope.path}/edit"), cookie_of(res))).response.status_code == 302
+              mail = deliveries.last
+              assert mail.subject == "Confirmation instructions"
+              token = mail.body.split("confirmation_token=")[1].split("\\n")[0].strip
+              res = dispatch(app, http_request("GET", "#{scope.path}/confirmation", query: "confirmation_token=" + token)).response
+              assert res.status_code == 303
+              assert res.headers["Location"]? == "#{scope.path}/sign_in"
+
+              IYI
+            else
+              "assert dispatch(app, with_cookie(http_request(\"GET\", \"#{scope.path}/edit\"), cookie_of(res))).response.status_code == 200   # signed in at once\n"
+            end
+  <<-IYI
+  # Signing up, in and out, and resetting a password, through the session
+  # cookie as a browser does. `kurt test` runs this against a freshly
+  # migrated test database; mail goes into `deliveries`.
+  app = chain([SessionHandler.new("kurt test session secret, at least 32 bytes"), RouteHandler.new(routes)])
+  clear_deliveries
+
+  # the cookie a response set, to send with the next request
+  def cookie_of(res) : String
+    found = ""
+    res.headers.each do |name, value|
+      found = value.split(";")[0] if name.downcase == "set-cookie" && value.starts_with?("iyi_web.session=")
+    end
+    found
+  end
+
+  def with_cookie(request, cookie : String)
+    request.headers["Cookie"] = cookie
+    request
+  end
+
+  assert dispatch(app, "GET", "#{scope.path}/sign_in").response.status_code == 200
+  assert dispatch(app, "GET", "#{scope.path}/sign_up").response.status_code == 200
+
+  # signing up; the address is kept lowercase
+  #{scope.model}.#{k}("new-user@example.com").delete_all.as(Int64)
+  res = dispatch(app, form_request("POST", "#{scope.path}", "#{s}%5B#{k}%5D=New-User%40example.com&#{s}%5Bpassword%5D=#{AUTH_TEST_PASSWORD}&#{s}%5Bpassword_confirmation%5D=#{AUTH_TEST_PASSWORD}#{extra}")).response
+  assert res.status_code == 303
+  assert #{scope.model}.#{k}("new-user@example.com").count.as(Int64) == 1
+  #{confirm}
+  # a password too short is refused, and the form comes back
+  res = dispatch(app, form_request("POST", "#{scope.path}", "#{s}%5B#{k}%5D=short%40example.com&#{s}%5Bpassword%5D=short&#{s}%5Bpassword_confirmation%5D=short")).response
+  assert res.status_code == 422
+
+  # a wrong password, then the right one
+  res = dispatch(app, form_request("POST", "#{scope.path}/sign_in", "#{s}%5B#{k}%5D=new-user%40example.com&#{s}%5Bpassword%5D=wrong-password")).response
+  assert res.status_code == 422
+  res = dispatch(app, form_request("POST", "#{scope.path}/sign_in", "#{s}%5B#{k}%5D=new-user%40example.com&#{s}%5Bpassword%5D=#{AUTH_TEST_PASSWORD}")).response
+  assert res.status_code == 303
+  cookie = cookie_of(res)
+  assert !cookie.empty?
+  assert dispatch(app, with_cookie(http_request("GET", "#{scope.path}/edit"), cookie)).response.status_code == 200
+
+  # signing out; the account page then sends to sign-in
+  res = dispatch(app, with_cookie(http_request("DELETE", "#{scope.path}/sign_out"), cookie)).response
+  assert res.status_code == 303
+  assert dispatch(app, "GET", "#{scope.path}/edit").response.status_code == 302
+
+  # a forgotten password: a mail with a link, then a new password
+  res = dispatch(app, form_request("POST", "#{scope.path}/password", "#{s}%5B#{k}%5D=new-user%40example.com")).response
+  assert res.status_code == 303
+  mail = deliveries.last
+  assert mail.subject == "Reset password instructions"
+  token = mail.body.split("reset_password_token=")[1].split("\\n")[0].strip
+  res = dispatch(app, form_request("PATCH", "#{scope.path}/password", "#{s}%5Breset_password_token%5D=" + token + "&#{s}%5Bpassword%5D=another-password&#{s}%5Bpassword_confirmation%5D=another-password")).response
+  assert res.status_code == 303
+  res = dispatch(app, form_request("POST", "#{scope.path}/sign_in", "#{s}%5B#{k}%5D=new-user%40example.com&#{s}%5Bpassword%5D=another-password")).response
+  assert res.status_code == 303
+
+  IYI
+end

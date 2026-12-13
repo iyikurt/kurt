@@ -1,0 +1,68 @@
+# Writes jobs and the queue's table: `kurt generate job Welcome`.
+module cmd/kurt/generators/job
+
+import std/text
+import support/inflector::{underscore, camelize}
+
+# Returns a job's file name: `welcome` or `WelcomeJob` -> "welcome_job".
+pub def job_file_name(name : String) : String
+  base = underscore(name)
+  base.ends_with?("_job") ? base : base + "_job"
+end
+
+# Returns app/jobs/application_job.iyi.
+pub def application_job : String
+  <<-IYI
+  # The parent of every job. `queue_as :default` and `retry_attempts 5` here
+  # apply to all of them; a job may say otherwise.
+  class ApplicationJob < Job
+  end
+
+  IYI
+end
+
+# Returns a job.
+pub def job_class(name : String) : String
+  klass = camelize(job_file_name(name))
+  <<-IYI
+  class #{klass} < ApplicationJob
+    queue_as :default
+
+    # #{klass}.perform_later(...)! enqueues it; the worker runs this. Answer an
+    # error (hand it up with `!`) and the job is tried again later.
+    def perform(note : String)
+      nil
+    end
+  end
+
+  IYI
+end
+
+# Returns the test of a job.
+pub def job_test(name : String) : String
+  klass = camelize(job_file_name(name))
+  <<-IYI
+  # Jobs wait in the kurt_jobs table; `perform_enqueued_jobs` runs them here.
+  clear_jobs.as(Nil)
+  #{klass}.perform_later("hello").as(Int64)
+  assert enqueued_jobs.as(Array).size == 1
+  assert perform_enqueued_jobs == 1
+  assert enqueued_jobs.as(Array).empty?
+
+  IYI
+end
+
+# Returns the SQL of the queue's table. Its times are Unix seconds, which compare the same on
+# both databases.
+pub def jobs_table_sql(postgres : Bool) : String
+  id = postgres ? "BIGSERIAL PRIMARY KEY" : "INTEGER PRIMARY KEY"
+  int = postgres ? "BIGINT" : "INTEGER"
+  "CREATE TABLE kurt_jobs (\n  id " + id + ",\n  queue TEXT NOT NULL DEFAULT 'default',\n  job_class TEXT NOT NULL,\n  arguments TEXT NOT NULL DEFAULT '[]',\n" +
+    "  attempts " + int + " NOT NULL DEFAULT 0,\n  run_at " + int + " NOT NULL,\n  locked_at " + int + ",\n  locked_by TEXT,\n  failed_at " + int + ",\n" +
+    "  last_error TEXT,\n  created_at " + int + " NOT NULL\n);\nCREATE INDEX kurt_jobs_due ON kurt_jobs (run_at);\n"
+end
+
+# Returns the migration that makes the queue's table.
+pub def jobs_migration(postgres : Bool) : String
+  "-- up\n" + jobs_table_sql(postgres) + "\n-- down\nDROP TABLE kurt_jobs;\n"
+end

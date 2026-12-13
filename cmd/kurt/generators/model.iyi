@@ -1,0 +1,99 @@
+# Writes models and migrations: `kurt generate model Post title:string`.
+module cmd/kurt/generators/model
+
+import std/text
+import std/indexable
+import support/inflector::{camelize}
+import cmd/kurt/generators/fields::{Field, Names}
+
+# Returns app/models/<model>.iyi: relations and validation. The fields come from
+# the table, through db/schema.json, so the file does not repeat them. A
+# reference to a model that has a file already (*known*) becomes a
+# `belongs_to`; to one that does not yet, a hint.
+pub def model_file(names : Names, fields : Array(Field), known : Array(String)) : String
+  parts = [] of String
+  relations = ""
+  fields.each do |field|
+    next unless field.reference?
+    target = camelize(field.name)
+    if known.includes?(target)
+      relations += "  belongs_to " + field.name + " : " + target + "\n"
+    else
+      relations += "  # belongs_to " + field.name + " : " + target + "    (generate the " + target + " model, then uncomment)\n"
+    end
+  end
+  parts << relations unless relations.empty?
+  attached = fields.select(&.attachment?).map { |f| "  has_one_attached :" + f.name + "\n" }.join
+  parts << attached unless attached.empty?
+  # Text fields and links must be filled in; the rest is up to you.
+  required = fields.select { |f| f.kind == "string" || (f.reference? && known.includes?(camelize(f.name))) }
+  unless required.empty?
+    parts << "  validates " + required.map { |f| ":" + f.column }.join(", ") + ", presence: true\n"
+  end
+  "class " + names.model + " < ApplicationRecord\n" + parts.join("\n") + "end\n"
+end
+
+# Adds `has_many posts : Post` to the model a new one references: after its last
+# field or relation line, or first in the class when it has none.
+pub def add_has_many(source : String, names : Names) : String
+  line = "  has_many " + names.plural + " : " + names.model
+  return source if source.includes?(line)
+  lines = source.lines
+  at = -1
+  head = -1
+  lines.each_with_index do |current, index|
+    stripped = current.strip
+    head = index if head < 0 && current.starts_with?("class ")
+    if stripped.starts_with?("property ") || stripped.starts_with?("getter ") || stripped.starts_with?("belongs_to ") || stripped.starts_with?("has_many ") || stripped.starts_with?("has_one ")
+      at = index
+    end
+  end
+  if at < 0
+    return source if head < 0
+    lines.insert(head + 1, line)
+    # Kept apart from what follows, unless the class ends right there.
+    lines.insert(head + 2, "") unless lines[head + 2].rstrip == "end"
+    return lines.join("\n") + "\n"
+  end
+  previous = lines[at].strip
+  # Relations sit apart from the fields, as the generators write them.
+  if previous.starts_with?("property ") || previous.starts_with?("getter ")
+    lines.insert(at + 1, "")
+    at += 1
+  end
+  lines.insert(at + 1, line)
+  lines.join("\n") + "\n"
+end
+
+# Returns the migration that makes the model's table.
+pub def create_table_migration(names : Names, fields : Array(Field), postgres : Bool) : String
+  id = postgres ? "BIGSERIAL PRIMARY KEY" : "INTEGER PRIMARY KEY"
+  stamp = postgres ? "TIMESTAMPTZ NOT NULL DEFAULT now()" : "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP"
+  columns = ["  id " + id]
+  fields.each { |field| columns << "  " + field.column + " " + field.sql_type(postgres) unless field.attachment? }
+  columns << "  created_at " + stamp
+  columns << "  updated_at " + stamp
+  out = "-- up\nCREATE TABLE " + names.plural + " (\n" + columns.join(",\n") + "\n);\n"
+  fields.each do |field|
+    if field.reference?
+      out += "CREATE INDEX " + names.plural + "_" + field.column + " ON " + names.plural + " (" + field.column + ");\n"
+    end
+  end
+  out + "\n-- down\nDROP TABLE " + names.plural + ";\n"
+end
+
+# Returns a migration to fill in.
+pub def empty_migration : String
+  "-- up\n\n\n-- down\n\n"
+end
+
+# Returns the migration that makes the table attachments are kept in
+# (storage/attachments.iyi).
+pub def attachments_migration(postgres : Bool) : String
+  id = postgres ? "BIGSERIAL PRIMARY KEY" : "INTEGER PRIMARY KEY"
+  int = postgres ? "BIGINT" : "INTEGER"
+  "-- up\nCREATE TABLE kurt_attachments (\n  id " + id + ",\n  record_type TEXT NOT NULL,\n  record_id " + int + " NOT NULL,\n  name TEXT NOT NULL,\n" +
+    "  key TEXT NOT NULL,\n  filename TEXT NOT NULL,\n  content_type TEXT NOT NULL,\n  byte_size " + int + " NOT NULL,\n  created_at " + int + " NOT NULL\n);\n" +
+    "CREATE UNIQUE INDEX kurt_attachments_key ON kurt_attachments (key);\n" +
+    "CREATE INDEX kurt_attachments_record ON kurt_attachments (record_type, record_id, name);\n\n-- down\nDROP TABLE kurt_attachments;\n"
+end

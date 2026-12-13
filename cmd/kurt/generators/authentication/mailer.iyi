@@ -1,0 +1,54 @@
+# Writes the authentication mailer and its mails: confirm the address, reset the
+# password, unlock the account.
+module cmd/kurt/generators/authentication/mailer
+
+import std/text
+import cmd/kurt/generators/authentication/scopes::{AuthScope}
+
+# Returns the mailer with the mails the scope sends. *views* maps "mailer/reset_password_instructions"
+# and the rest to where their views are, and "layout" to the mail layout,
+# when the build writes it; a copy in app/mailers reads app/views/authentication/mailer.
+pub def auth_mailer(scope : AuthScope, parent : String, views : Hash(String, String)? = nil) : String
+  methods = [] of Tuple(String, String, String)
+  methods << {"confirmation_instructions", "Confirmation instructions", "confirmation"}
+  methods << {"reset_password_instructions", "Reset password instructions", "recovery"}
+  methods << {"unlock_instructions", "Unlock instructions", "lock"}
+  html = "# The mails of the " + scope.plural + " scope: each one's text and HTML are\n# app/views/authentication/mailer/<mail>.text.eiy and .html.eiy (`kurt generate authentication:views`).\n"
+  html += "class " + scope.mailer + " < " + parent + "\n  @resource : " + scope.model + " = " + scope.model + ".new\n  @token : String = \"\"\n\n"
+  html += "  # The scope's pages, for the links: " + scope.path + "/password/edit...\n  def scope_path : String\n    \"" + scope.path + "\"\n  end\n"
+  methods.each do |m|
+    next unless scope.has?(m[2])
+    where = if found = views
+              ", views: \"" + found["mailer/" + m[0]] + "\"" + (found["layout"].empty? ? "" : ", layout_path: \"" + found["layout"] + "\"")
+            else
+              ", views: \"../views/authentication/mailer/" + m[0] + "\""
+            end
+    html += "\n  def " + m[0] + "(record : " + scope.model + ", token : String)\n    @resource = record\n    @token = token\n"
+    html += "    mail to: record." + scope.key + ", subject: t(\"authentication.mailer." + m[0] + "\")" + where + "\n  end\n"
+  end
+  html + "end\n"
+end
+
+# Returns the mails Kurt ships, by their name under mailer/.
+pub def auth_mail_names : Array(String)
+  ["confirmation_instructions", "reset_password_instructions", "unlock_instructions"]
+end
+
+# Returns the text (*html* false) or HTML part of a mail Kurt ships.
+pub def auth_mail_view(name : String, key : String, html : Bool) : String
+  link, intro, button, outro = case name
+                               when "confirmation_instructions"
+                                 {"/confirmation?confirmation_token=", "You can confirm your account email through the link below:", "Confirm my account", ""}
+                               when "reset_password_instructions"
+                                 {"/password/edit?reset_password_token=", "Someone has requested a link to change your password. You can do this through the link below.", "Change my password",
+                                  "If you didn't request this, please ignore this email. Your password won't change until you access the link above and create a new one."}
+                               else
+                                 {"/unlock?unlock_token=", "Your account has been locked due to an excessive number of unsuccessful sign in attempts. Click the link below to unlock your account:", "Unlock my account", ""}
+                               end
+  url = "<%= app_url %><%= scope_path %>" + link + "<%= @token %>"
+  if html
+    "<p>Hello <%= @resource." + key + " %>!</p>\n\n<p>" + intro + "</p>\n\n<p><a href=\"" + url + "\">" + button + "</a></p>\n" + (outro.empty? ? "" : "\n<p>" + outro + "</p>\n")
+  else
+    "Hello <%= @resource." + key + " %>!\n\n" + intro + "\n\n" + url + "\n" + (outro.empty? ? "" : "\n" + outro + "\n")
+  end
+end

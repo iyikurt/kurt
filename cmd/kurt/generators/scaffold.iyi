@@ -1,0 +1,349 @@
+# Writes controllers, views and their test: `kurt generate scaffold Post
+# title:string` and `kurt generate controller Pages about`.
+#
+# Each view has two forms: with daisyUI's classes (*daisy*), and with the plain
+# ones of generators/stylesheet.iyi.
+module cmd/kurt/generators/scaffold
+
+import std/text
+import std/indexable
+import support/inflector::{pluralize, underscore, camelize, humanize}
+import cmd/kurt/generators/fields::{Field, Names}
+
+# Returns the controller with the seven REST actions. *labels* maps a model to
+# the field that names its records, for the selects of references.
+pub def scaffold_controller(names : Names, fields : Array(Field), labels : Hash(String, String) = {} of String => String) : String
+  view = names.plural + "/"
+  permitted = fields.reject(&.attachment?).map { |field| ":" + field.column }.join(", ")
+  # A file chosen in the form, attached when the record saves.
+  uploads = fields.select(&.attachment?).map { |f| "    @" + names.singular + "." + f.name + " = uploaded_file(:" + names.singular + ", :" + f.name + ")\n" }.join
+  # The records a form's selects offer, loaded for the actions that show it.
+  list_filters = ""
+  list_methods = ""
+  fields.each do |field|
+    shown_by = reference_label(field, labels)
+    next if shown_by.nil?
+    target = camelize(field.name)
+    list = pluralize(underscore(target))
+    list_filters += "  before_action :set_" + list + ", only: [:new, :create, :edit, :update]\n"
+    list_methods += "  # The " + humanize(list).downcase + " the form's select offers.\n"
+    list_methods += "  private def set_" + list + "\n    @" + list + " = " + target + ".order(:" + shown_by + ").all!\n  end\n\n"
+  end
+  # The list shows each reference's name: load them with the rows, so the
+  # page asks once per association, not once per row.
+  shown_refs = fields.select { |field| !reference_label(field, labels).nil? }.map { |field| ":" + field.name }
+  listing = shown_refs.empty? ? names.model + ".order_desc(:id)" : names.model + ".includes(" + shown_refs.join(", ") + ").order_desc(:id)"
+  <<-IYI
+  class #{names.controller} < ApplicationController
+    before_action :set_#{names.singular}, only: [:show, :edit, :update, :destroy]
+  #{list_filters}
+    # GET /#{names.plural}
+    def index
+      @#{names.plural} = #{listing}.paginate(params[:page]?, per: 25).all!
+      render "#{view}index"
+    end
+
+    # GET /#{names.plural}/:id
+    def show
+      render "#{view}show"
+    end
+
+    # GET /#{names.plural}/new
+    def new
+      render "#{view}new"
+    end
+
+    # POST /#{names.plural}
+    def create
+      @#{names.singular} = #{names.model}.new(#{names.singular}_params)
+  #{uploads}    if @#{names.singular}.save!
+        redirect_to path_to(@#{names.singular}), notice: "#{names.human} was created."
+      else
+        render "#{view}new", status: 422
+      end
+    end
+
+    # GET /#{names.plural}/:id/edit
+    def edit
+      render "#{view}edit"
+    end
+
+    # PATCH /#{names.plural}/:id
+    def update
+  #{uploads}    if @#{names.singular}.update(#{names.singular}_params)!
+        redirect_to path_to(@#{names.singular}), notice: "#{names.human} was updated."
+      else
+        render "#{view}edit", status: 422
+      end
+    end
+
+    # DELETE /#{names.plural}/:id
+    def destroy
+      @#{names.singular}.destroy!
+      redirect_to "/#{names.plural}", notice: "#{names.human} was deleted."
+    end
+
+    # The record the action works on; a missing one is a 404 before the
+    # action runs.
+    private def set_#{names.singular}
+      @#{names.singular} = #{names.model}.find(params[:id])!
+    end
+
+  #{list_methods}  # The fields the form may set: strong parameters.
+    private def #{names.singular}_params : Hash(String, String)
+      params.require(:#{names.singular}).permit(#{permitted})
+    end
+  end
+  IYI
+end
+
+# Returns _form.eiy: `form_with model: @post`, one field per column. The builder
+# names the fields (`post[title]`), fills them from the record, marks the
+# ones that did not validate, and posts to /posts or, once saved, patches
+# /posts/:id.
+pub def form_view(names : Names, fields : Array(Field), labels : Hash(String, String) = {} of String => String, daisy : Bool = false) : String
+  return daisy_form_view(names, fields, labels) if daisy
+  html = error_summary(names, false)
+  multipart = fields.any?(&.attachment?) ? ", multipart: true" : ""
+  html += "<% form_with model: @" + names.singular + multipart + ", class: \"form\" do |f| %>\n"
+  fields.each do |field|
+    if field.kind == "bool" && reference_label(field, labels).nil?
+      html += "  <div class=\"field\">\n    <label class=\"check\">" + field_input(names, field, labels) + " " + field.label + "</label>\n  </div>\n"
+    else
+      html += "  <div class=\"field\">\n    <%= f.label :" + field.column + " %>\n    " + field_input(names, field, labels) + "\n  </div>\n"
+    end
+  end
+  html += "  <div class=\"actions\">\n    <%= f.submit class: \"button\" %>\n  </div>\n<% end %>\n"
+  html
+end
+
+# Returns index.eiy: a page of records, with links to show, edit and delete.
+pub def index_view(names : Names, fields : Array(Field), labels : Hash(String, String) = {} of String => String, daisy : Bool = false) : String
+  return daisy_index_view(names, fields, labels) if daisy
+  shown = fields.reject { |f| f.kind == "text" || f.attachment? }
+  shown = fields.reject(&.attachment?) if shown.empty?
+  out = "<% content_for \"title\" do %>" + humanize(names.plural) + "<% end -%>\n"
+  out += "<div class=\"page-header\">\n  <h1>" + humanize(names.plural) + "</h1>\n  <%= link_to \"New " + names.human.downcase + "\", \"/" + names.plural + "/new\", class: \"button\" %>\n</div>\n\n"
+  out += "<% if @" + names.plural + ".empty? %>\n<p class=\"empty\">No " + humanize(names.plural).downcase + " yet.</p>\n<% else %>\n"
+  out += "<table class=\"table\">\n  <thead>\n    <tr>\n"
+  shown.each { |f| out += "      <th>" + (reference_label(f, labels) ? humanize(f.name) : f.label) + "</th>\n" }
+  out += "      <th></th>\n    </tr>\n  </thead>\n  <tbody>\n"
+  out += "  <% @" + names.plural + ".each do |" + names.singular + "| %>\n    <tr>\n"
+  shown.each_with_index do |f, i|
+    cell = reference_cell(names.singular, f, labels) || "<%= " + names.singular + "." + f.column + " %>"
+    cell = "<a href=\"<%= path_to(" + names.singular + ") %>\">" + cell + "</a>" if i == 0
+    out += "      <td>" + cell + "</td>\n"
+  end
+  out += "      <td class=\"row-actions\">\n        <%= link_to \"Edit\", path_to(" + names.singular + ") + \"/edit\" %>\n"
+  out += "        <%= button_to \"Delete\", path_to(" + names.singular + "), method: :delete, class: \"link danger\", confirm: \"Delete this " + names.human.downcase + "?\" %>\n"
+  out += "      </td>\n"
+  out += "    </tr>\n  <% end %>\n  </tbody>\n</table>\n<% end %>\n"
+  out
+end
+
+# Returns show.eiy: one record's fields.
+pub def show_view(names : Names, fields : Array(Field), labels : Hash(String, String) = {} of String => String, daisy : Bool = false) : String
+  return daisy_show_view(names, fields, labels) if daisy
+  out = "<% content_for \"title\" do %>" + names.human + " <%= @" + names.singular + ".id %><% end -%>\n"
+  out += "<div class=\"page-header\">\n  <h1>" + names.human + " <%= @" + names.singular + ".id %></h1>\n</div>\n\n<dl class=\"details\">\n"
+  fields.each do |f|
+    shown = reference_cell("@" + names.singular, f, labels) || attachment_cell("@" + names.singular, f, false)
+    shown ||= f.kind == "text" ? "<div class=\"prose\"><%= @" + names.singular + "." + f.column + " %></div>" : "<%= @" + names.singular + "." + f.column + " %>"
+    out += "  <dt>" + (reference_label(f, labels) ? humanize(f.name) : f.label) + "</dt>\n  <dd>" + shown + "</dd>\n"
+  end
+  out += "</dl>\n\n<div class=\"actions\">\n  <%= link_to \"Edit\", path_to(@" + names.singular + ") + \"/edit\", class: \"button\" %>\n  <%= link_to \"Back to " + humanize(names.plural).downcase + "\", \"/" + names.plural + "\" %>\n  <%= button_to \"Delete this " + names.human.downcase + "\", path_to(@" + names.singular + "), method: :delete, class: \"link danger\", confirm: \"Delete this " + names.human.downcase + "?\" %>\n</div>\n"
+  out
+end
+
+# Returns new.eiy.
+pub def new_view(names : Names, daisy : Bool = false) : String
+  return daisy_page_view(names, "New " + names.human.downcase, false) if daisy
+  "<% content_for \"title\" do %>New " + names.human.downcase + "<% end -%>\n<h1>New " + names.human.downcase + "</h1>\n\n<%= render \"_form.eiy\" %>\n\n<%= link_to \"Back to " + humanize(names.plural).downcase + "\", \"/" + names.plural + "\" %>\n"
+end
+
+# Returns edit.eiy.
+pub def edit_view(names : Names, daisy : Bool = false) : String
+  return daisy_page_view(names, "Editing " + names.human.downcase, true) if daisy
+  "<% content_for \"title\" do %>Editing " + names.human.downcase + "<% end -%>\n<h1>Editing " + names.human.downcase + "</h1>\n\n<%= render \"_form.eiy\" %>\n\n<%= link_to \"Show\", path_to(@" + names.singular + ") %> ·\n<%= link_to \"Back to " + humanize(names.plural).downcase + "\", \"/" + names.plural + "\" %>\n"
+end
+
+# An attachment on the show page: the image, or a link to the file; nothing
+# when none is attached. `url?` and not `!`: a template has no `!`.
+def attachment_cell(record : String, field : Field, daisy : Bool) : String?
+  return nil unless field.attachment?
+  look = daisy ? " class=\"max-h-64 rounded-box\"" : " style=\"max-width: 16rem\""
+  link = daisy ? " class=\"link\"" : ""
+  "<% if (file = " + record + "." + field.name + ".attachment).is_a?(Attachment) %><% if file.image? %><img src=\"<%= file.url %>\" alt=\"<%= file.filename %>\"" + look + "><% else %><a" + link + " href=\"<%= file.url %>\"><%= file.filename %></a><% end %><% end %>"
+end
+
+# What a reference shows its record by: *labels* maps a model to its first
+# text column ("User" => "name"), read from db/schema.json; a model with
+# none is shown by its id.
+def reference_label(field : Field, labels : Hash(String, String)) : String?
+  field.reference? ? labels[camelize(field.name)]? : nil
+end
+
+# The referenced record's label, or nothing when the link is empty or the
+# record is gone: `<% if (user = post.user?).is_a?(User) %>...`. A
+# template is compiled as Crystal, where `!` and `.or` do not exist, so the
+# answer is narrowed with `is_a?`.
+def reference_cell(record : String, field : Field, labels : Hash(String, String)) : String?
+  label = reference_label(field, labels)
+  return nil if label.nil?
+  "<% if (" + field.name + " = " + record + "." + field.name + "?).is_a?(" + camelize(field.name) + ") %><%= " + field.name + "." + label + " %><% end %>"
+end
+
+# The builder call that draws *field*'s input: `f.text_field :title`, a
+# select of the referenced records, a checkbox for a bool.
+def field_input(names : Names, field : Field, labels : Hash(String, String)) : String
+  if shown_by = reference_label(field, labels)
+    target = camelize(field.name)
+    return "<%= f.select :" + field.column + ", @" + pluralize(underscore(target)) + ".map { |option| {option." + shown_by + ", option.id} }, prompt: \"Select a " + humanize(field.name).downcase + "\" %>"
+  end
+  case field.kind
+  when "attachment"        then "<%= f.file_field :" + field.name + " %>"
+  when "text"              then "<%= f.text_area :" + field.column + ", rows: 8 %>"
+  when "int", "references" then "<%= f.number_field :" + field.column + " %>"
+  when "float"             then "<%= f.number_field :" + field.column + ", step: \"any\" %>"
+  when "bool"              then "<%= f.check_box :" + field.column + " %>"
+  when "time"              then "<%= f.datetime_field :" + field.column + " %>"
+  else
+    field.column.includes?("email") ? "<%= f.email_field :" + field.column + " %>" : "<%= f.text_field :" + field.column + " %>"
+  end
+end
+
+# What kept the record from being saved, above the form.
+def error_summary(names : Names, daisy : Bool) : String
+  record = "@" + names.singular
+  if daisy
+    "<% if " + record + ".errors.any? %>\n<div role=\"alert\" class=\"alert alert-error mb-6\">\n  <div>\n    <p class=\"font-semibold\"><%= t(\"errors.header\", errors: pluralize(" + record + ".errors.size, \"problem\"), count: " + record + ".errors.size, model: model_name(\"" + names.model + "\").downcase) %></p>\n    <ul class=\"list-disc ml-5\">\n    <% " + record + ".errors.full_messages.each do |message| %>\n      <li><%= message %></li>\n    <% end %>\n    </ul>\n  </div>\n</div>\n<% end %>\n\n"
+  else
+    "<% if " + record + ".errors.any? %>\n<div class=\"errors\" role=\"alert\">\n  <p><%= t(\"errors.header\", errors: pluralize(" + record + ".errors.size, \"problem\"), count: " + record + ".errors.size, model: model_name(\"" + names.model + "\").downcase) %></p>\n  <ul>\n  <% " + record + ".errors.full_messages.each do |message| %>\n    <li><%= message %></li>\n  <% end %>\n  </ul>\n</div>\n<% end %>\n\n"
+  end
+end
+
+# The views with daisyUI's classes.
+def daisy_form_view(names : Names, fields : Array(Field), labels : Hash(String, String)) : String
+  html = error_summary(names, true)
+  multipart = fields.any?(&.attachment?) ? ", multipart: true" : ""
+  html += "<% form_with model: @" + names.singular + multipart + ", class: \"card bg-base-100 shadow-sm\" do |f| %>\n"
+  html += "  <div class=\"card-body\">\n"
+  fields.each do |field|
+    if field.kind == "bool" && reference_label(field, labels).nil?
+      html += "    <fieldset class=\"fieldset\">\n      <label class=\"label\">" + field_input(names, field, labels) + " " + field.label + "</label>\n    </fieldset>\n"
+    else
+      html += "    <fieldset class=\"fieldset\">\n      <%= f.label :" + field.column + " %>\n      " + field_input(names, field, labels) + "\n    </fieldset>\n"
+    end
+  end
+  html += "    <div class=\"card-actions justify-end mt-4\">\n      <%= f.submit %>\n    </div>\n  </div>\n<% end %>\n"
+  html
+end
+
+def daisy_index_view(names : Names, fields : Array(Field), labels : Hash(String, String)) : String
+  shown = fields.reject { |f| f.kind == "text" || f.attachment? }
+  shown = fields.reject(&.attachment?) if shown.empty?
+  title = humanize(names.plural)
+  out = "<% content_for \"title\" do %>" + title + "<% end -%>\n"
+  out += "<div class=\"flex items-center justify-between gap-4 mb-6\">\n  <h1 class=\"text-3xl font-bold\">" + title + "</h1>\n  <%= link_to \"New " + names.human.downcase + "\", \"/" + names.plural + "/new\", class: \"btn btn-primary\" %>\n</div>\n\n"
+  out += "<% if @" + names.plural + ".empty? %>\n<div class=\"card bg-base-100 shadow-sm\">\n  <div class=\"card-body items-center text-base-content/60\">No " + title.downcase + " yet.</div>\n</div>\n<% else %>\n"
+  out += "<div class=\"overflow-x-auto rounded-box bg-base-100 shadow-sm\">\n<table class=\"table\">\n  <thead>\n    <tr>\n"
+  shown.each { |f| out += "      <th>" + (reference_label(f, labels) ? humanize(f.name) : f.label) + "</th>\n" }
+  out += "      <th></th>\n    </tr>\n  </thead>\n  <tbody>\n"
+  out += "  <% @" + names.plural + ".each do |" + names.singular + "| %>\n    <tr class=\"hover:bg-base-200\">\n"
+  shown.each_with_index do |f, i|
+    cell = reference_cell(names.singular, f, labels) || "<%= " + names.singular + "." + f.column + " %>"
+    cell = "<a class=\"link link-hover font-medium\" href=\"<%= path_to(" + names.singular + ") %>\">" + cell + "</a>" if i == 0
+    out += "      <td>" + cell + "</td>\n"
+  end
+  out += "      <td class=\"text-right whitespace-nowrap\">\n        <%= link_to \"Edit\", path_to(" + names.singular + ") + \"/edit\", class: \"btn btn-ghost btn-xs\" %>\n"
+  out += "        <%= button_to \"Delete\", path_to(" + names.singular + "), method: :delete, class: \"btn btn-ghost btn-xs text-error\", confirm: \"Delete this " + names.human.downcase + "?\" %>\n"
+  out += "      </td>\n"
+  out += "    </tr>\n  <% end %>\n  </tbody>\n</table>\n</div>\n<% end %>\n"
+  out
+end
+
+def daisy_show_view(names : Names, fields : Array(Field), labels : Hash(String, String)) : String
+  record = "@" + names.singular
+  out = "<% content_for \"title\" do %>" + names.human + " <%= " + record + ".id %><% end -%>\n"
+  out += "<h1 class=\"text-3xl font-bold mb-6\">" + names.human + " <%= " + record + ".id %></h1>\n\n"
+  out += "<div class=\"card bg-base-100 shadow-sm\">\n  <div class=\"card-body\">\n    <dl class=\"grid gap-4\">\n"
+  fields.each do |f|
+    shown = reference_cell(record, f, labels) || attachment_cell(record, f, true)
+    shown ||= f.kind == "text" ? "<div class=\"whitespace-pre-wrap\"><%= " + record + "." + f.column + " %></div>" : "<%= " + record + "." + f.column + " %>"
+    out += "      <div>\n        <dt class=\"text-sm font-semibold text-base-content/60\">" + (reference_label(f, labels) ? humanize(f.name) : f.label) + "</dt>\n        <dd>" + shown + "</dd>\n      </div>\n"
+  end
+  out += "    </dl>\n    <div class=\"card-actions justify-end mt-4\">\n      <%= button_to \"Delete\", path_to(" + record + "), method: :delete, class: \"btn btn-ghost text-error\", confirm: \"Delete this " + names.human.downcase + "?\" %>\n      <%= link_to \"Back to " + humanize(names.plural).downcase + "\", \"/" + names.plural + "\", class: \"btn btn-ghost\" %>\n      <%= link_to \"Edit\", path_to(" + record + ") + \"/edit\", class: \"btn btn-primary\" %>\n    </div>\n  </div>\n</div>\n"
+  out
+end
+
+# new.eiy and edit.eiy: a title and the form.
+def daisy_page_view(names : Names, title : String, editing : Bool) : String
+  out = "<% content_for \"title\" do %>" + title + "<% end -%>\n<h1 class=\"text-3xl font-bold mb-6\">" + title + "</h1>\n\n<%= render \"_form.eiy\" %>\n\n<div class=\"mt-4 flex gap-4\">\n"
+  out += "  <%= link_to \"Show\", path_to(@" + names.singular + "), class: \"link\" %>\n" if editing
+  out + "  <%= link_to \"Back to " + humanize(names.plural).downcase + "\", \"/" + names.plural + "\", class: \"link\" %>\n</div>\n"
+end
+
+# Returns a controller with the named actions, each rendering a view of its name.
+pub def plain_controller(name : String, actions : Array(String)) : String
+  plural = underscore(name)
+  out = "class " + camelize(plural) + "Controller < ApplicationController\n"
+  actions.each_with_index do |action, i|
+    out += "\n" if i > 0
+    out += "  # GET /" + plural + (action == "index" ? "" : "/" + action) + "\n"
+    out += "  def " + action + "\n    render \"" + plural + "/" + action + "\"\n  end\n"
+  end
+  out + "end\n"
+end
+
+# Returns the view of one action of `plain_controller`.
+pub def plain_view(name : String, action : String, daisy : Bool = false) : String
+  plural = underscore(name)
+  if daisy
+    return "<% content_for \"title\" do %>" + camelize(plural) + "#" + action + "<% end -%>\n<h1 class=\"text-3xl font-bold\">" + camelize(plural) + "#" + action + "</h1>\n<p class=\"mt-2 text-base-content/70\">Find me in app/views/" + plural + "/" + action + ".eiy</p>\n"
+  end
+  "<% content_for \"title\" do %>" + camelize(plural) + "#" + action + "<% end -%>\n<h1>" + camelize(plural) + "#" + action + "</h1>\n<p>Find me in app/views/" + plural + "/" + action + ".eiy</p>\n"
+end
+
+# Returns the test of a scaffold, through the routes, without a socket. `kurt test`
+# runs it against a freshly migrated test database.
+pub def scaffold_test(app : String, names : Names, fields : Array(Field)) : String
+  body = [] of String
+  fields.each do |field|
+    value = case field.kind
+            when "int", "references" then "1"
+            when "float"             then "1.5"
+            when "bool"              then "1"
+            when "time"              then "2026-01-01T10%3A00"
+            else
+              # A field named for an address gets one, so a format rule passes.
+              field.column.includes?("email") ? "example%40example.com" : "Example"
+            end
+    body << names.singular + "%5B" + field.column + "%5D=" + value
+  end
+  blank = fields.find { |f| f.kind == "string" }
+  invalid = blank ? "\n# a blank " + blank.column + " is refused, and the form comes back\nres = dispatch(app, form_request(\"POST\", \"/" + names.plural + "\", \"" + names.singular + "%5B" + blank.column + "%5D=\")).response\nassert res.status_code == 422\nassert " + names.model + ".count.as(Int64) == 0\n" : ""
+  <<-IYI
+  # `kurt test` runs this against db/test.sqlite3, freshly migrated, through
+  # the routes and without a socket.
+  #{names.model}.delete_all.as(Int64)
+  app = RouteHandler.new(routes)
+  res = dispatch(app, "GET", "/#{names.plural}").response
+  assert res.status_code == 200
+  #{invalid}
+  # a valid form creates one and redirects to it
+  res = dispatch(app, form_request("POST", "/#{names.plural}", "#{body.join("&")}")).response
+  assert res.status_code == 303
+  #{names.singular} = #{names.model}.last?.as(#{names.model})
+  assert res.headers["Location"]? == "/#{names.plural}/" + #{names.singular}.id.to_s
+  assert dispatch(app, "GET", "/#{names.plural}/" + #{names.singular}.id.to_s).response.status_code == 200
+
+  # a missing one is 404
+  assert dispatch(app, "GET", "/#{names.plural}/999999").response.status_code == 404
+
+  # deleted through the form-friendly route
+  res = dispatch(app, form_request("POST", "/#{names.plural}/" + #{names.singular}.id.to_s + "/delete", "")).response
+  assert res.status_code == 303
+  assert #{names.model}.count.as(Int64) == 0
+
+  IYI
+end

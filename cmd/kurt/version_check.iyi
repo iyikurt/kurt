@@ -6,7 +6,7 @@
 module cmd/kurt/version_check
 
 import std/text
-import cmd/kurt/generators::{PACKAGE}
+import cmd/kurt/generators/application::{PACKAGE}
 
 # The version the `require` line names, without its `v`; nil when the file
 # requires no Kurt or replaces it with a checkout.

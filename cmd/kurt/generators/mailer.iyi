@@ -1,0 +1,86 @@
+# Writes mailers: `kurt generate mailer User welcome`.
+module cmd/kurt/generators/mailer
+
+import std/text
+import support/inflector::{underscore, camelize, humanize}
+
+# Returns a mailer's file name: `user` or `UserMailer` -> "user_mailer".
+pub def mailer_file_name(name : String) : String
+  base = underscore(name)
+  base.ends_with?("_mailer") ? base : base + "_mailer"
+end
+
+# Returns app/mailers/application_mailer.iyi.
+pub def application_mailer : String
+  <<-IYI
+  # The parent of every mailer. `default from:` is who mail is from unless a
+  # mailer says otherwise (MAIL_FROM when this line is taken out).
+  class ApplicationMailer < Mailer
+    default from: "from@example.com"
+  end
+
+  IYI
+end
+
+# Returns a mailer with the named methods.
+pub def mailer_class(name : String, methods : Array(String)) : String
+  file = mailer_file_name(name)
+  html = "class " + camelize(file) + " < ApplicationMailer\n"
+  html += "  @greeting : String = \"\"\n"
+  methods.each do |method|
+    html += "\n  # " + camelize(file) + "." + method + ".deliver_now!\n"
+    html += "  # Its text and HTML: app/views/" + file + "/" + method + ".text.eiy and .html.eiy\n"
+    html += "  def " + method + "\n    @greeting = \"Hi\"\n    mail to: \"to@example.org\", subject: \"" + humanize(method) + "\"\n  end\n"
+  end
+  html + "end\n"
+end
+
+# Returns the text view of a mail.
+pub def mailer_text_view(name : String, method : String) : String
+  file = mailer_file_name(name)
+  "<%= @greeting %>,\n\nThis is " + camelize(file) + "#" + method + ": app/views/" + file + "/" + method + ".text.eiy\n"
+end
+
+# Returns the HTML view of a mail.
+pub def mailer_html_view(name : String, method : String) : String
+  file = mailer_file_name(name)
+  "<h1>" + camelize(file) + "#" + method + "</h1>\n\n<p><%= @greeting %>, find me in app/views/" + file + "/" + method + ".html.eiy</p>\n"
+end
+
+# Returns app/views/layouts/mailer.html.eiy.
+pub def mailer_layout_html : String
+  <<-EIY
+  <!DOCTYPE html>
+  <html>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+  </head>
+  <body style="font-family: system-ui, sans-serif; line-height: 1.5; color: #1f2328">
+    <%= content %>
+  </body>
+  </html>
+
+  EIY
+end
+
+# Returns app/views/layouts/mailer.text.eiy.
+pub def mailer_layout_text : String
+  "<%= content %>\n"
+end
+
+# Returns the test of a mailer.
+pub def mailer_test(name : String, methods : Array(String)) : String
+  klass = camelize(mailer_file_name(name))
+  html = "# Mail is not sent in tests: `deliver_now` keeps it in `deliveries`.\nclear_deliveries\n"
+  methods.each do |method|
+    html += "\n# " + method + "\n"
+    html += "mail = " + klass + "." + method + "\n"
+    html += "assert mail.to == [\"to@example.org\"]\n"
+    html += "assert mail.subject == \"" + humanize(method) + "\"\n"
+    html += "assert mail.body.includes?(\"Hi\")\n"
+    html += "mail.deliver_now\n"
+    html += "assert deliveries.last.subject == \"" + humanize(method) + "\"\n"
+  end
+  html
+end

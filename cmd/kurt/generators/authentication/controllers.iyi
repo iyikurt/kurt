@@ -1,0 +1,312 @@
+# Writes the authentication controllers.
+#
+# The build writes them into .kurt/build/authentication/, one set for each
+# `authentication_for "users"` line, unless the application has a copy.
+# `kurt generate authentication:controllers` makes that copy, which is the
+# application's to change.
+module cmd/kurt/generators/authentication/controllers
+
+import std/text
+import cmd/kurt/generators/authentication/scopes::{AuthScope}
+
+# Returns one of a scope's controllers: *kind* is "sessions", "passwords"...
+# *paths* maps a view to where it is, when the build writes the controller; nil
+# is a copy in the application.
+pub def auth_controller(kind : String, scope : AuthScope, paths : Hash(String, String)? = nil) : String
+  case kind
+  when "sessions"      then auth_sessions_controller(scope, paths)
+  when "registrations" then auth_registrations_controller(scope, paths)
+  when "passwords"     then auth_passwords_controller(scope, paths)
+  when "confirmations" then auth_confirmations_controller(scope, paths)
+  else                      auth_unlocks_controller(scope, paths)
+  end
+end
+
+# How a shipped controller renders *view* ("sessions/new"): from the
+# application's views when it is a copy in app/controllers (*paths* nil),
+# or by the absolute paths the build chose (its own copy of the view or
+# Kurt's, and the application's layout).
+def auth_render(view : String, paths : Hash(String, String)?, status : Int32? = nil) : String
+  tail = status ? ", status: " + status.to_s : ""
+  if found = paths
+    "render_file \"" + found[view] + "\", \"" + found["layout"] + "\"" + tail
+  else
+    "render \"authentication/" + view + "\"" + tail
+  end
+end
+
+# What every one of the scope's controllers has: the record its views
+# draw (`resource`), its name and paths, its modules.
+def auth_common(scope : AuthScope) : String
+  <<-IYI
+    # The #{scope.model} the views draw.
+    def resource : #{scope.model}
+      @#{scope.singular}
+    end
+
+    def resource_name : String
+      "#{scope.singular}"
+    end
+
+    # Where the scope's pages are: #{scope.path}/sign_in, #{scope.path}/password...
+    def scope_path : String
+      "#{scope.path}"
+    end
+
+    def authentication_module?(name : String) : Bool
+      #{scope.model}.authentication?(name)
+    end
+
+    # What sign-up and the account page ask for besides the address and
+    # the password.
+    def sign_up_fields : Array(String)
+      #{scope.fields.inspect} of String
+    end
+
+  IYI
+end
+
+# The client a rate limit counts: its address, and the action.
+def auth_limit(scope : AuthScope, action : String) : String
+  "    if rate_limited?((env.request.remote_address || \"\") + \" " + scope.path + action + "\")\n      return TooManyRequests.new\n    end\n"
+end
+
+def auth_sessions_controller(scope : AuthScope, paths : Hash(String, String)?) : String
+  s = scope.singular
+  remember = scope.has?("remember_me") ? ", remember: form[:remember_me] == \"1\"" : ""
+  <<-IYI
+  # Signing in and out.
+  class #{scope.controller("sessions")} < ApplicationController
+    skip_before_action :authenticate_#{s}!
+
+  #{auth_common(scope)}  # GET #{scope.path}/sign_in
+    def new
+      #{auth_render("sessions/new", paths)}
+    end
+
+    # POST #{scope.path}/sign_in: ten tries a minute from one address.
+    def create
+  #{auth_limit(scope, "/sign_in")}    form = params.require(:#{s})
+      @#{s}.assign({"#{scope.key}" => form[:#{scope.key}]})
+      case found = #{scope.model}.authenticate(form[:#{scope.key}], form[:password])!
+      in #{scope.model}
+        sign_in(found#{remember})!
+        redirect_to after_sign_in_path_for(found), notice: t("authentication.signed_in")
+      in AuthFailure
+        flash("alert", found.message)
+        #{auth_render("sessions/new", paths, 422)}
+      end
+    end
+
+    # DELETE #{scope.path}/sign_out
+    def destroy
+      sign_out(current_#{s})!
+      redirect_to after_sign_out_path_for(nil), notice: t("authentication.signed_out")
+    end
+  end
+
+  IYI
+end
+
+def auth_registrations_controller(scope : AuthScope, paths : Hash(String, String)?) : String
+  s = scope.singular
+  created = if scope.has?("confirmation")
+              "      token = @#{s}.confirmation_token\n      @#{s}.save!\n      #{scope.mailer}.confirmation_instructions(@#{s}, token).deliver_now!\n" +
+                "      redirect_to \"/\", notice: t(\"authentication.signed_up_but_unconfirmed\")\n"
+            else
+              "      sign_in(@#{s})!\n      redirect_to after_sign_in_path_for(@#{s}), notice: t(\"authentication.signed_up\")\n"
+            end
+  <<-IYI
+  # Signing up, and the signed-in user's account.
+  class #{scope.controller("registrations")} < ApplicationController
+    skip_before_action :authenticate_#{s}!, only: [:new, :create]
+    before_action :authenticate_#{s}!, only: [:edit, :update, :destroy]
+
+  #{auth_common(scope)}  # GET #{scope.path}/sign_up
+    def new
+      #{auth_render("registrations/new", paths)}
+    end
+
+    # POST #{scope.path}
+    def create
+      @#{s} = #{scope.model}.new(sign_up_params)
+      if @#{s}.save!
+  #{created}    else
+        #{auth_render("registrations/new", paths, 422)}
+      end
+    end
+
+    # GET #{scope.path}/edit
+    def edit
+      if found = current_#{s}
+        @#{s} = found
+      end
+      #{auth_render("registrations/edit", paths)}
+    end
+
+    # PATCH #{scope.path}: changes need the current password.
+    def update
+      if found = current_#{s}
+        @#{s} = found
+      end
+      current = params.require(:#{s})[:current_password]
+      unless @#{s}.valid_password?(current)
+        @#{s}.assign(account_update_params)
+        @#{s}.errors.add("current_password", t(current.empty? ? "errors.blank" : "errors.invalid"))
+        return #{auth_render("registrations/edit", paths, 422)}
+      end
+      if @#{s}.update(account_update_params)!
+        # A new password signs the session in again, under a new id.
+        sign_in(@#{s})!
+        redirect_to "/", notice: t("authentication.updated")
+      else
+        #{auth_render("registrations/edit", paths, 422)}
+      end
+    end
+
+    # DELETE #{scope.path}
+    def destroy
+      if found = current_#{s}
+        found.destroy!
+      end
+      sign_out(nil)!
+      redirect_to after_sign_out_path_for(nil), notice: t("authentication.destroyed")
+    end
+
+    private def sign_up_params : Hash(String, String)
+      params.require(:#{s}).permit(["#{scope.key}", "password", "password_confirmation"] + sign_up_fields)
+    end
+
+    private def account_update_params : Hash(String, String)
+      params.require(:#{s}).permit(["#{scope.key}", "password", "password_confirmation"] + sign_up_fields)
+    end
+  end
+
+  IYI
+end
+
+def auth_passwords_controller(scope : AuthScope, paths : Hash(String, String)?) : String
+  s = scope.singular
+  after = if scope.has?("confirmation")
+            "        if @#{s}.confirmed?\n          sign_in(@#{s})!\n          redirect_to \"/\", notice: t(\"authentication.password_updated\")\n        else\n          redirect_to scope_path + \"/sign_in\", notice: t(\"authentication.password_updated_not_active\")\n        end\n"
+          else
+            "        sign_in(@#{s})!\n        redirect_to \"/\", notice: t(\"authentication.password_updated\")\n"
+          end
+  <<-IYI
+  # Forgotten passwords: a mail with a link
+  # that is good for six hours and until the password changes.
+  class #{scope.controller("passwords")} < ApplicationController
+    skip_before_action :authenticate_#{s}!
+
+    @reset_password_token : String = ""
+
+  #{auth_common(scope)}  # GET #{scope.path}/password/new
+    def new
+      #{auth_render("passwords/new", paths)}
+    end
+
+    # POST #{scope.path}/password: the same answer whether the address has
+    # an account or not.
+    def create
+  #{auth_limit(scope, "/password")}    if found = #{scope.model}.find_for_authentication(params.require(:#{s})[:#{scope.key}])!
+        #{scope.mailer}.reset_password_instructions(found, found.reset_password_token).deliver_now!
+      end
+      redirect_to scope_path + "/sign_in", notice: t("authentication.send_reset_instructions")
+    end
+
+    # GET #{scope.path}/password/edit?reset_password_token=...
+    def edit
+      @reset_password_token = params[:reset_password_token]
+      #{auth_render("passwords/edit", paths)}
+    end
+
+    # PATCH #{scope.path}/password
+    def update
+      form = params.require(:#{s})
+      @reset_password_token = form[:reset_password_token]
+      if found = #{scope.model}.with_reset_password_token(@reset_password_token)!
+        @#{s} = found
+        if @#{s}.reset_password(form[:password], form[:password_confirmation]?)!
+  #{after}      else
+          #{auth_render("passwords/edit", paths, 422)}
+        end
+      else
+        redirect_to scope_path + "/password/new", alert: t("authentication.reset_token_invalid")
+      end
+    end
+  end
+
+  IYI
+end
+
+def auth_confirmations_controller(scope : AuthScope, paths : Hash(String, String)?) : String
+  s = scope.singular
+  <<-IYI
+  # Confirming an address.
+  class #{scope.controller("confirmations")} < ApplicationController
+    skip_before_action :authenticate_#{s}!
+
+  #{auth_common(scope)}  # GET #{scope.path}/confirmation/new: the instructions again.
+    def new
+      #{auth_render("confirmations/new", paths)}
+    end
+
+    # POST #{scope.path}/confirmation
+    def create
+  #{auth_limit(scope, "/confirmation")}    found = #{scope.model}.find_for_authentication(params.require(:#{s})[:#{scope.key}])!
+      if found && !found.confirmed?
+        token = found.confirmation_token
+        found.save!
+        #{scope.mailer}.confirmation_instructions(found, token).deliver_now!
+      end
+      redirect_to scope_path + "/sign_in", notice: t("authentication.send_confirmation_instructions")
+    end
+
+    # GET #{scope.path}/confirmation?confirmation_token=...
+    def show
+      if #{scope.model}.confirm_by_token(params[:confirmation_token])!
+        redirect_to scope_path + "/sign_in", notice: t("authentication.confirmed")
+      else
+        flash("alert", t("authentication.confirmation_token_invalid"))
+        #{auth_render("confirmations/new", paths, 422)}
+      end
+    end
+  end
+
+  IYI
+end
+
+def auth_unlocks_controller(scope : AuthScope, paths : Hash(String, String)?) : String
+  s = scope.singular
+  <<-IYI
+  # Unlocking an account locked after too many wrong passwords. A lock also ends by itself after an hour.
+  class #{scope.controller("unlocks")} < ApplicationController
+    skip_before_action :authenticate_#{s}!
+
+  #{auth_common(scope)}  # GET #{scope.path}/unlock/new: the instructions again.
+    def new
+      #{auth_render("unlocks/new", paths)}
+    end
+
+    # POST #{scope.path}/unlock
+    def create
+  #{auth_limit(scope, "/unlock")}    found = #{scope.model}.find_for_authentication(params.require(:#{s})[:#{scope.key}])!
+      if found && found.access_locked?
+        #{scope.mailer}.unlock_instructions(found, found.unlock_token).deliver_now!
+      end
+      redirect_to scope_path + "/sign_in", notice: t("authentication.send_unlock_instructions")
+    end
+
+    # GET #{scope.path}/unlock?unlock_token=...
+    def show
+      if #{scope.model}.unlock_by_token(params[:unlock_token])!
+        redirect_to scope_path + "/sign_in", notice: t("authentication.unlocked")
+      else
+        flash("alert", t("authentication.unlock_token_invalid"))
+        #{auth_render("unlocks/new", paths, 422)}
+      end
+    end
+  end
+
+  IYI
+end

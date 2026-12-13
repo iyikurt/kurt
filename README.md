@@ -1394,7 +1394,7 @@ The model, fixture, authentication, jobs and storage tests pass on both SQLite a
 | `controllers/strong_parameters.iyi` | `params.require(...).permit(...)` |
 | `views/helpers.iyi` | view helpers |
 | `views/forms.iyi` | `form_with`'s form builder |
-| `cmd/kurt/authentication_generators.iyi` | `kurt generate authentication`, and the controllers, views, mails and routes Kurt ships |
+| `cmd/kurt/generators/authentication/` | `kurt generate authentication`, and the controllers, views, mails and routes Kurt ships |
 | `storage/attached.iyi` | `has_one_attached`, `has_many_attached` |
 | `storage/attachments.iyi` | the `kurt_attachments` table, the files on disk |
 | `storage/content_type.iyi` | a file's type from its first bytes, and how it may be served |
@@ -1420,7 +1420,7 @@ The model, fixture, authentication, jobs and storage tests pass on both SQLite a
 | `databases/datasource.iyi` | connection pool, placeholder dialect |
 | `support/environment.iyi` | `KURT_ENV`, `DATABASE_URL` |
 | `support/inflector.iyi` | plural/singular, `underscore`, `camelize` |
-| `cmd/kurt/generators.iyi` | the files `new` and `generate` write |
+| `cmd/kurt/generators/` | the files `new` and `generate` write |
 | `cmd/kurt/autoload.iyi` | modules from the headerless application files |
 | `databases/schema.iyi` | `db/schema.json`: reading tables, SQL → iyi type mapping |
 | `cmd/kurt.iyi` | the CLI |
