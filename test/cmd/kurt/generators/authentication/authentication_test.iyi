@@ -17,6 +17,14 @@ assert auth_key_of(model) == "email_address"
 assert auth_key_of("authentication :password\n") == "email"
 assert auth_modules_of("class User < ApplicationRecord\nend\n").nil?
 
+# names that are not ASCII
+assert auth_for_scopes("authentication_for \"öğrenciler\", path: \"giriş\"\n") == [{"öğrenciler", "giriş"}]
+assert auth_for_scopes("authentication_for :öğrenciler\n") == [{"öğrenciler", nil}]
+assert auth_for_scopes("authentication_for :users, path: :giriş\n") == [{"users", "giriş"}]
+assert auth_modules_of("authentication :password, :çıkış\n") == ["password", "çıkış"]
+assert auth_key_of("authentication :password, authentication_key: :öğrenci_adı\n") == "öğrenci_adı"
+assert auth_modules_of("authentication authentication_key: \"öğrenci_adı\", :password, :lock\n") == ["password", "lock"]
+
 scope = AuthScope.new("users", DEFAULT_MODULES + ["confirmation"], "email", ["name"])
 assert scope.model == "User"
 assert scope.controller("sessions") == "UserSessionsController"

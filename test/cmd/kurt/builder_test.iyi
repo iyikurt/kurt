@@ -1,0 +1,13 @@
+module test/cmd/kurt/builder_test
+
+import cmd/kurt/builder::{from_root}
+
+# a relative `replace` is relative to the application, not to the build
+assert from_root("replace github.com/a/b => ../b", "/apps/blog") == "replace github.com/a/b => /apps/blog/../b"
+assert from_root("replace github.com/a/b => /src/b", "/apps/blog") == "replace github.com/a/b => /src/b"
+assert from_root("module blog", "/apps/blog") == "module blog"
+
+# a path that is not ASCII
+assert from_root("replace a => ../çığşöüğıçşçığşöüğıçş", "/uygulamalarım") == "replace a => /uygulamalarım/../çığşöüğıçşçığşöüğıçş"
+
+puts "builder: all assertions passed"

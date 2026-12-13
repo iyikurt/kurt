@@ -356,7 +356,7 @@ def users_scaffold_takes_passwords(daisy : Bool) : Nil
   if File.exists?(controller)
     source = File.read(controller)
     unless source.includes?(":password")
-      update(controller, source.sub(/params\.require\(:user\)\.permit\(([^)]*)\)/) { |m| m[0, m.size - 1] + ", :password, :password_confirmation)" })
+      update(controller, permit_passwords(source))
     end
   end
   form = "app/views/users/_form.eiy"
@@ -381,6 +381,15 @@ def users_test_takes_passwords : Nil
   return unless File.exists?(path)
   source = File.read(path)
   return if source.includes?("user%5Bpassword%5D")
-  source = source.gsub(/form_request\("POST", "\/users", "([^"]*)"\)/) { |m| m[0, m.size - 2] + "&user%5Bpassword%5D=" + AUTH_TEST_PASSWORD + "&user%5Bpassword_confirmation%5D=" + AUTH_TEST_PASSWORD + "\")" }
-  update(path, source)
+  update(path, send_passwords(source))
+end
+
+# Returns a users controller whose permit list takes a password.
+pub def permit_passwords(source : String) : String
+  source.sub(/params\.require\(:user\)\.permit\(([^)]*)\)/) { |m| m[0, m.bytesize - 1] + ", :password, :password_confirmation)" }
+end
+
+# Returns a users test whose forms send a password.
+pub def send_passwords(source : String) : String
+  source.gsub(/form_request\("POST", "\/users", "([^"]*)"\)/) { |m| m[0, m.bytesize - 2] + "&user%5Bpassword%5D=" + AUTH_TEST_PASSWORD + "&user%5Bpassword_confirmation%5D=" + AUTH_TEST_PASSWORD + "\")" }
 end

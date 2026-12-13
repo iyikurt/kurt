@@ -61,6 +61,10 @@ assert wire.includes?("multipart/mixed")
 assert wire.includes?("multipart/alternative")
 assert address("ada@example.com").address == "ada@example.com"
 assert address("\"Ada L\" <ada@example.com>").name == "Ada L"
+turkish = address("Ayşe Çığ <ayse@example.com>")
+assert turkish.address == "ayse@example.com"
+assert turkish.name == "Ayşe Çığ"
+assert address("\"Çığ, Ayşe\" <ayse@example.com>").name == "Çığ, Ayşe"
 
 # deliver_later's form: the mail as JSON, and back
 copy = Message.from_json(message.attach("a.bin", "\u0000\u00ff bytes").to_json).as(Message)
@@ -72,6 +76,8 @@ assert copy.attachments[0].data == "\u0000\u00ff bytes"
 assert Message.from_json("nope").nil?
 clear_deliveries
 assert perform_delivery(message.to_json).nil?
+# what is not a mail is quoted in the error, cut between two characters
+assert perform_delivery("x" + "ş" * 100) == "not a mail: x" + "ş" * 79
 assert deliveries.last.subject == "Welcome, Ada & <Bob>"
 
 clear_deliveries

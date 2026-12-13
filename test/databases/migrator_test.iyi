@@ -44,6 +44,10 @@ def run_all : Nil | DBError | MigrationError
   in MigrationError then assert bad.message.includes?("nope.sql")
   in Array(Migration) then assert false
   end
+
+  # a migration's name that is not ASCII
+  turkish = from_files([{"db/migrations/20260103000000_öğrenci_ekle.sql", "-- up\nSELECT 1;"}])!
+  assert turkish.map(&.label) == ["20260103000000_öğrenci_ekle"]
   puts "migrator: all assertions passed"
   nil
 end

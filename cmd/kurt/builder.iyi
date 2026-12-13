@@ -33,16 +33,7 @@ pub BUILD = ".kurt/build"
 # Returns the entry file's path.
 pub def build_app(name : String, tests : Bool = false) : String
   root = Dir.current
-  mod = File.read("iyi.mod").lines.map do |line|
-    stripped = line.strip
-    # A relative `replace` is relative to the application, not to the build.
-    if stripped.starts_with?("replace ") && stripped.includes?("=> ")
-      target = stripped[stripped.index("=> ").as(Int32) + 3, stripped.size].strip
-      target.starts_with?("/") ? line : stripped[0, stripped.index("=> ").as(Int32) + 3] + root + "/" + target
-    else
-      line
-    end
-  end
+  mod = File.read("iyi.mod").lines.map { |line| from_root(line, root) }
   emit(BUILD + "/iyi.mod", mod.join("\n") + "\n")
   emit(BUILD + "/iyi.sum", File.read("iyi.sum")) if File.exists?("iyi.sum")
   generated = root + "/" + BUILD
@@ -85,6 +76,16 @@ pub def build_app(name : String, tests : Bool = false) : String
     end
   end
   entry
+end
+
+# Returns a line of iyi.mod as the build needs it: a relative `replace` is
+# relative to the application in *root*, not to the build.
+pub def from_root(line : String, root : String) : String
+  stripped = line.strip
+  arrow = stripped.index("=> ")
+  return line if arrow.nil? || !stripped.starts_with?("replace ")
+  target = stripped[arrow + 3, stripped.bytesize].strip
+  target.starts_with?("/") ? line : stripped[0, arrow + 3] + root + "/" + target
 end
 
 # Where Kurt's own authentication controllers and views go in a build.

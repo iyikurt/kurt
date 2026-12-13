@@ -15,3 +15,12 @@ assert settings.security == SmtpSecurity::StartTls
 assert smtp_settings("smtps://mail.example.com").as(SmtpSettings).port == 465
 assert smtp_settings("smtp://localhost:1025?security=none").as(SmtpSettings).security == SmtpSecurity::Cleartext
 assert smtp_settings("http://x").is_a?(DeliveryError)
+
+# a user and password that are not percent-encoded, and not ASCII
+turkish = smtp_settings("smtp://ayşe:çığlık@mail.example.com:2525?security=none").as(SmtpSettings)
+assert turkish.user == "ayşe"
+assert turkish.password == "çığlık"
+assert turkish.host == "mail.example.com"
+assert turkish.port == 2525
+assert turkish.security == SmtpSecurity::Cleartext
+assert smtp_settings("smtp://posta.çığ.example:2525").as(SmtpSettings).port == 2525

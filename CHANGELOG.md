@@ -36,6 +36,11 @@ application's `iyi.mod` to its version.
   **Breaking:** wrap another scheme the application itself writes in `raw(...)`,
   and a hand-written `href` in `safe_url(...)`.
 - **Security:** a form that goes to another site no longer carries the CSRF token.
+- Text that is not ASCII is no longer cut short: a mail to
+  `"Ayşe Çığ <ayse@example.com>"` went to `ayse@example`, `truncate` kept too few
+  characters or half of one, and an address such as `ayse@çığ.com` was refused.
+  The same goes for form fields, `SMTP_URL`, the names of migrations, models,
+  tables and fields, and paths.
 - The AGENTS.md of a new application has a Security section.
 - The README is an introduction; its chapters are the guides in
   [docs/guides](docs/guides/README.md).

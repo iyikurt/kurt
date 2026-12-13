@@ -16,3 +16,13 @@ assert underscore("BlogPost") == "blog_post"
 assert camelize("blog_post") == "BlogPost"
 assert humanize("user_id") == "User"
 assert humanize("comments_count") == "Comments count"
+
+# names that are not ASCII (iyi's `upcase` changes ASCII letters only)
+assert pluralize("çığy") == "çığies"
+assert pluralize("şey") == "şeys"
+assert singularize("çığies") == "çığy"
+assert singularize("çığlıkxes") == "çığlıkx"
+assert singularize("öğretmens") == "öğretmen"
+assert humanize("ad_soyadı") == "Ad soyadı"
+assert humanize("şehir_id") == "şehir"
+assert humanize("öğrenci_sayısı") == "öğrenci sayısı"

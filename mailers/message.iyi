@@ -178,7 +178,7 @@ end
 # Generated code calls this; applications do not.
 pub def perform_delivery(arguments : String) : String?
   message = Message.from_json(arguments)
-  return "not a mail: " + arguments[0, 80] if message.nil?
+  return "not a mail: " + arguments.chars.first(80).join if message.nil?
   sent = deliver(message)
   sent.is_a?(DeliveryError) ? sent.message : nil
 end
@@ -188,8 +188,8 @@ pub def address(text : String) : Mail::Address
   stripped = text.strip
   if (open = stripped.index('<')) && stripped.ends_with?(">")
     name = stripped[0, open].strip
-    name = name[1, name.size - 2] if name.size >= 2 && name.starts_with?("\"") && name.ends_with?("\"")
-    Mail::Address.new(stripped[open + 1, stripped.size - open - 2].strip, name)
+    name = name[1, name.bytesize - 2] if name.bytesize >= 2 && name.starts_with?("\"") && name.ends_with?("\"")
+    Mail::Address.new(stripped[open + 1, stripped.bytesize - open - 2].strip, name)
   else
     Mail::Address.new(stripped)
   end

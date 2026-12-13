@@ -27,7 +27,7 @@ pub def cmd_new(args : Array(String)) : Nil
       css = args[i + 1]
       i += 1
     elsif arg.starts_with?("--css=")
-      css = arg[6, arg.size - 6]
+      css = arg[6, arg.bytesize - 6]
     else
       names << arg
     end

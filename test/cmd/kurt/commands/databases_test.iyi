@@ -1,0 +1,12 @@
+module test/cmd/kurt/commands/databases_test
+
+import cmd/kurt/commands/databases::{sqlite_file}
+
+# an SQLite URL's file, without its options
+assert sqlite_file("sqlite3:./db/blog.db?max_pool_size=1") == "./db/blog.db"
+assert sqlite_file("postgres://localhost/blog").nil?
+
+# a path that is not ASCII
+assert sqlite_file("sqlite3:./veritabanı/öğrenci.db") == "./veritabanı/öğrenci.db"
+
+puts "databases: all assertions passed"

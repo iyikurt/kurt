@@ -61,7 +61,7 @@ pub class Parameters
     nested = {} of String => String
     @values.each do |name, value|
       if name.starts_with?(prefix) && name.ends_with?("]")
-        nested[name[prefix.size, name.size - prefix.size - 1]] = value
+        nested[name[prefix.bytesize, name.bytesize - prefix.bytesize - 1]] = value
       end
     end
     Parameters.new(nested)

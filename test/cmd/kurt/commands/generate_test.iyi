@@ -1,0 +1,18 @@
+module test/cmd/kurt/commands/generate_test
+
+import std/text
+import cmd/kurt/commands/generate::{permit_passwords, send_passwords}
+
+# a users scaffold's permit list takes a password
+assert permit_passwords("params.require(:user).permit(:name)") == "params.require(:user).permit(:name, :password, :password_confirmation)"
+assert permit_passwords("params.require(:user).permit(:ad, :şehir)") == "params.require(:user).permit(:ad, :şehir, :password, :password_confirmation)"
+
+# and its test sends one
+sent = "&user%5Bpassword%5D="
+ada = send_passwords("form_request(\"POST\", \"/users\", \"user[name]=Ada\")")
+assert ada.starts_with?("form_request(\"POST\", \"/users\", \"user[name]=Ada" + sent)
+assert ada.ends_with?("\")")
+turkish = send_passwords("form_request(\"POST\", \"/users\", \"user[name]=Ayşe Çığ\")")
+assert turkish.starts_with?("form_request(\"POST\", \"/users\", \"user[name]=Ayşe Çığ" + sent)
+
+puts "generate: all assertions passed"

@@ -54,3 +54,10 @@ assert annotated.includes?("#   data       BLOB (not mapped)\n")
 assert annotated.ends_with?("\nclass Post < ApplicationRecord\nend\n")
 assert annotate(annotated, tables) == annotated
 assert annotate(annotated, [] of Table) == "class Post < ApplicationRecord\nend\n"
+
+# classes, tables and fields that are not ASCII
+assert model_tables("class Öğrenci < ApplicationRecord\nend\n") == [{"Öğrenci", "Öğrencis"}]
+assert model_tables("@[Table(\"öğrenciler\")]\nclass Öğrenci < ApplicationRecord\nend\n") == [{"Öğrenci", "öğrenciler"}]
+turkish = Source.new("/m.iyi", "class City < ApplicationRecord\n  property şehir\nend\n")
+cities = [Table.new("cities", [Column.new("şehir", "TEXT", "String")])]
+assert !model_lines(turkish, cities, "/s.json").any? { |line| line.includes?("property şehir : String") }

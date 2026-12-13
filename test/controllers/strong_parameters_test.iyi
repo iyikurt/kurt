@@ -1,0 +1,17 @@
+module test/controllers/strong_parameters_test
+
+import std/tuple
+import controllers/strong_parameters::*
+
+# the fields under a key, by their own names
+params = Parameters.new({"post[title]" => "Hello", "post[body]" => "Text", "page" => "2"})
+assert params.require(:post).keys == ["title", "body"]
+assert params.require(:post).permit(:title) == {"title" => "Hello"}
+assert params.require(:user).empty?
+
+# a name that is not ASCII stays whole
+turkish = Parameters.new({"öğrenci[şehir]" => "Muğla"})
+assert turkish.require("öğrenci").keys == ["şehir"]
+assert turkish.require(:öğrenci).permit(:şehir) == {"şehir" => "Muğla"}
+
+puts "strong parameters: all assertions passed"

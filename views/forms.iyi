@@ -97,7 +97,7 @@ pub class FormBuilder
       name = field.to_s
       list = found.on(name)
       # A select for `user_id` shows the messages of `user` too.
-      list = list + found.on(name[0, name.size - 3]) if name.ends_with?("_id")
+      list = list + found.on(name.chomp("_id")) if name.ends_with?("_id")
       list
     else
       [] of String

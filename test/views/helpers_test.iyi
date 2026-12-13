@@ -7,6 +7,11 @@ import views/helpers::*
 
 assert truncate("Hello world", length: 8) == "Hello..."
 assert truncate("Short", length: 8) == "Short"
+# characters are counted, and none is cut in two
+assert truncate("Öğretmenin çığlığı şöyle duyuldu", length: 10) == "Öğretme..."
+assert truncate("şşşşş", length: 4) == "ş..."
+assert truncate("çığlık", length: 5, omission: "…") == "çığl…"
+assert truncate("çığlık", length: 6) == "çığlık"
 assert pluralize(1, "comment") == "1 comment"
 assert pluralize(3, "comment") == "3 comments"
 assert pluralize(2, "person") == "2 people"

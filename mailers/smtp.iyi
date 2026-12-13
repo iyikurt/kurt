@@ -31,10 +31,10 @@ pub def smtp_settings(url : String) : SmtpSettings | DeliveryError
   return DeliveryError.new("SMTP_URL is not smtp://... or smtps://...") if scheme_end.nil?
   scheme = url[0, scheme_end]
   return DeliveryError.new("SMTP_URL is not smtp://... or smtps://...") unless scheme == "smtp" || scheme == "smtps"
-  rest = url[scheme_end + 3, url.size - scheme_end - 3]
+  rest = url[scheme_end + 3, url.bytesize - scheme_end - 3]
   query = ""
   if q = rest.index('?')
-    query = rest[q + 1, rest.size - q - 1]
+    query = rest[q + 1, rest.bytesize - q - 1]
     rest = rest[0, q]
   end
   rest = rest.rstrip("/")
@@ -42,10 +42,10 @@ pub def smtp_settings(url : String) : SmtpSettings | DeliveryError
   password = nil
   if at = rest.rindex('@')
     credentials = rest[0, at]
-    rest = rest[at + 1, rest.size - at - 1]
+    rest = rest[at + 1, rest.bytesize - at - 1]
     if colon = credentials.index(':')
       user = percent_decode(credentials[0, colon])
-      password = percent_decode(credentials[colon + 1, credentials.size - colon - 1])
+      password = percent_decode(credentials[colon + 1, credentials.bytesize - colon - 1])
     else
       user = percent_decode(credentials)
     end
@@ -54,7 +54,7 @@ pub def smtp_settings(url : String) : SmtpSettings | DeliveryError
   port = scheme == "smtps" ? 465 : 587
   if colon = rest.rindex(':')
     host = rest[0, colon]
-    port = rest[colon + 1, rest.size - colon - 1].to_i? || return DeliveryError.new("SMTP_URL's port is not a number")
+    port = rest[colon + 1, rest.bytesize - colon - 1].to_i? || return DeliveryError.new("SMTP_URL's port is not a number")
   end
   return DeliveryError.new("SMTP_URL names no host") if host.empty?
   security = scheme == "smtps" ? SmtpSecurity::Tls : SmtpSecurity::StartTls

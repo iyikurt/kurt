@@ -26,7 +26,8 @@ pub def truncate(text : String, length : Int32 = 30, omission : String = "...") 
   return text if text.size <= length
   keep = length - omission.size
   keep = 0 if keep < 0
-  text[0, keep] + omission
+  # Slicing the String would count bytes, and could cut inside a character.
+  text.chars.first(keep).join + omission
 end
 
 # Returns a count and its noun: "1 comment", "3 comments". *plural* is for a

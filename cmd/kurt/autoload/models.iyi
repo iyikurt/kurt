@@ -129,7 +129,7 @@ ANNOTATION = "# Columns of "
 def model_class(line : String) : String?
   return nil unless line.starts_with?("class ") && line.includes?("<")
   cut = line.index("<").as(Int32)
-  return nil unless line[cut + 1, line.size - cut - 1].strip == "ApplicationRecord"
+  return nil unless line[cut + 1, line.bytesize - cut - 1].strip == "ApplicationRecord"
   line[6, cut - 6].strip
 end
 
@@ -137,7 +137,7 @@ end
 def table_annotation(line : String) : String?
   stripped = line.strip
   return nil unless stripped.starts_with?("@[Table(\"") && stripped.ends_with?("\")]")
-  stripped[9, stripped.size - 12]
+  stripped[9, stripped.bytesize - 12]
 end
 
 # The fields a class body declares itself: `property x`, `getter x`.
@@ -148,7 +148,7 @@ def declared_fields(lines : Array(String), from : Int32) : Array(String)
     stripped = lines[index].strip
     ["property ", "getter ", "property? ", "getter? "].each do |keyword|
       if stripped.starts_with?(keyword)
-        rest = stripped[keyword.size, stripped.size - keyword.size]
+        rest = stripped[keyword.bytesize, stripped.bytesize - keyword.bytesize]
         names << rest.split(" ")[0].split(":")[0].strip
       end
     end

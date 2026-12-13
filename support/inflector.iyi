@@ -32,8 +32,8 @@ pub def pluralize(word : String) : String
   if plural = irregular_plural(word)
     return plural
   end
-  if word.ends_with?("y") && word.size > 1 && !"aeiou".includes?(word[word.size - 2].to_s)
-    return word[0, word.size - 1] + "ies"
+  if word.ends_with?("y") && word.bytesize > 1 && !"aeiou".includes?(word[word.bytesize - 2].to_s)
+    return word[0, word.bytesize - 1] + "ies"
   end
   if word.ends_with?("s") || word.ends_with?("x") || word.ends_with?("z") || word.ends_with?("ch") || word.ends_with?("sh")
     return word + "es"
@@ -46,14 +46,14 @@ pub def singularize(word : String) : String
   ["person", "man", "woman", "child", "mouse", "goose", "foot", "tooth"].each do |singular|
     return singular if irregular_plural(singular) == word
   end
-  if word.ends_with?("ies") && word.size > 3
-    return word[0, word.size - 3] + "y"
+  if word.ends_with?("ies") && word.bytesize > 3
+    return word[0, word.bytesize - 3] + "y"
   end
   ["ches", "shes", "sses", "xes", "zes"].each do |ending|
-    return word[0, word.size - 2] if word.ends_with?(ending)
+    return word[0, word.bytesize - 2] if word.ends_with?(ending)
   end
   if word.ends_with?("s") && !word.ends_with?("ss")
-    return word[0, word.size - 1]
+    return word[0, word.bytesize - 1]
   end
   word
 end
@@ -95,7 +95,8 @@ end
 
 # `post_id` -> `Post id`, for labels and messages.
 pub def humanize(word : String) : String
-  text = word.ends_with?("_id") ? word[0, word.size - 3] : word
+  text = word.chomp("_id")
   text = text.gsub("_", " ")
-  text.empty? ? text : text[0].upcase.to_s + text[1, text.size - 1]
+  first = text.chars.first?
+  first ? first.upcase.to_s + text.lchop(first) : text
 end

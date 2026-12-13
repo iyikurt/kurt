@@ -86,15 +86,15 @@ pub def auth_for_scopes(routes : String) : Array(Tuple(String, String?))
   routes.lines.each do |line|
     stripped = line.strip
     next unless stripped.starts_with?("authentication_for ")
-    rest = stripped[19, stripped.size - 19].strip
+    rest = stripped[19, stripped.bytesize - 19].strip
     next unless rest.starts_with?("\"") || rest.starts_with?(":")
     name = rest.lchop('"').lchop(':')
-    stop = name.index('"') || name.index(',') || name.index(' ') || name.size
+    stop = name.index('"') || name.index(',') || name.index(' ') || name.bytesize
     next if name[0, stop].empty?
     base = nil
     if at = rest.index("path:")
-      value = rest[at + 5, rest.size - at - 5].strip.lchop(':').lchop('"').lchop('/')
-      cut = value.index('"') || value.index(',') || value.index(' ') || value.size
+      value = rest[at + 5, rest.bytesize - at - 5].strip.lchop(':').lchop('"').lchop('/')
+      cut = value.index('"') || value.index(',') || value.index(' ') || value.bytesize
       base = value[0, cut] unless value[0, cut].empty?
     end
     found << {name[0, stop], base}
@@ -136,9 +136,9 @@ pub def auth_modules_of(model : String) : Array(String)?
   line = auth_line(model)
   return nil if line.nil?
   found = [] of String
-  line[15, line.size - 15].split(",").each do |part|
+  line[15, line.bytesize - 15].split(",").each do |part|
     item = part.strip
-    found << item[1, item.size - 1] if item.starts_with?(":") && !item.includes?(" ")
+    found << item[1, item.bytesize - 1] if item.starts_with?(":") && !item.includes?(" ")
   end
   found
 end
@@ -148,8 +148,8 @@ pub def auth_key_of(model : String) : String
   line = auth_line(model) || ""
   at = line.index("authentication_key:")
   return "email" if at.nil?
-  rest = line[at + 19, line.size - at - 19].strip.lchop(':').lchop('"')
-  stop = rest.index(',') || rest.index('"') || rest.index(' ') || rest.size
+  rest = line[at + 19, line.bytesize - at - 19].strip.lchop(':').lchop('"')
+  stop = rest.index(',') || rest.index('"') || rest.index(' ') || rest.bytesize
   rest[0, stop]
 end
 

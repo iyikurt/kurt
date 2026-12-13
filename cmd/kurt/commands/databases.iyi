@@ -78,8 +78,8 @@ end
 # Returns the database of DATABASE_URL, open; an SQLite file's folder is made.
 def open_database : Database
   url = database_url
-  if url.starts_with?("sqlite3:./")
-    dir = File.dirname(url[8, url.size - 8].split("?")[0])
+  if file = sqlite_file(url)
+    dir = File.dirname(file)
     Dir.mkdir_p(dir) unless Dir.exists?(dir)
   end
   case opened = Db.open(url)
@@ -121,5 +121,5 @@ end
 # Returns the file of an SQLite *url* in the application, nil for any other.
 pub def sqlite_file(url : String) : String?
   return nil unless url.starts_with?("sqlite3:./")
-  url[8, url.size - 8].split("?")[0]
+  url[8, url.bytesize - 8].split("?")[0]
 end

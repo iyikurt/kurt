@@ -1,0 +1,19 @@
+module test/views/forms_test
+
+import db/db/value::{DBValue}
+import models/errors::{Errors}
+import views/forms::*
+
+# the messages on a field; a select for `user_id` shows those of `user` too
+errors = Errors.new
+errors.add("user_id", "is blank")
+errors.add("user", "must exist")
+errors.add("öğrenci", "must exist")
+form = FormBuilder.new("post", "/posts", "post", "plain", {} of String => DBValue, errors, false, "Post", "")
+assert form.errors_on(:user_id) == ["is blank", "must exist"]
+assert form.errors_on(:title).empty?
+
+# a field that is not ASCII
+assert form.errors_on("öğrenci_id") == ["must exist"]
+
+puts "forms: all assertions passed"

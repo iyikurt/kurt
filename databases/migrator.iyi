@@ -106,14 +106,14 @@ pub def from_files(files : Array(Tuple(String, String))) : Array(Migration) | Mi
   files.sorted_by { |pair| File.basename(pair[0]) }.each do |pair|
     path, text = pair
     file = File.basename(path)
-    stem = file[0, file.size - 4]
+    stem = file[0, file.bytesize - 4]
     cut = stem.index("_")
     return MigrationError.new(file + ": a migration's name is <timestamp>_<name>.sql") if cut.nil? || cut == 0
     version = stem[0, cut]
     return MigrationError.new(file + ": the timestamp must be digits") unless version.chars.all?(&.ascii_number?)
     up, down = parse_sections(text)
     return MigrationError.new(file + ": no `-- up` section") if up.empty?
-    found << Migration.new(version, stem[cut + 1, stem.size - cut - 1], path, up, down)
+    found << Migration.new(version, stem[cut + 1, stem.bytesize - cut - 1], path, up, down)
   end
   found
 end
