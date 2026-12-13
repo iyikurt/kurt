@@ -1,4 +1,4 @@
-# A request's parameters, and strong parameters over them:
+# Holds a request's parameters and picks the ones a model may be assigned.
 #
 #   private def post_params : Hash(String, String)
 #     params.require(:post).permit(:title, :body, :published)
@@ -13,10 +13,11 @@
 #
 # Nothing here knows about HTTP; the controller builds one from the path,
 # the form body and the query string.
-module strong_parameters
+module controllers/strong_parameters
 
 import std/text
 
+# What `params` returns in a controller: names and values, all text.
 pub class Parameters
   @values : Hash(String, String)
 
@@ -66,7 +67,7 @@ pub class Parameters
     Parameters.new(nested)
   end
 
-  # The named keys as a list: `permit(["email", "name"])`.
+  # Returns only the named keys, given as a list: `permit(["email", "name"])`.
   def permit(keys : Array(String)) : Hash(String, String)
     allowed = {} of String => String
     keys.each do |name|
@@ -77,7 +78,7 @@ pub class Parameters
     allowed
   end
 
-  # Only the named keys, the ones that were sent.
+  # Returns only the named keys, those of them that were sent.
   def permit(*keys : Symbol) : Hash(String, String)
     allowed = {} of String => String
     keys.each do |key|

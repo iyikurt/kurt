@@ -471,7 +471,7 @@ end
 # Tailwind CSS and daisyUI (the default; `kurt new NAME --css none` skips it)
 # ---------------------------------------------------------------------------
 
-# The classes form_with's builder writes (forms.iyi): they are in no view,
+# The classes form_with's builder writes (views/forms.iyi): they are in no view,
 # so Tailwind is told about them.
 pub FORM_CLASSES_SOURCE = "@source inline(\"input input-error select select-error textarea textarea-error checkbox checkbox-error file-input file-input-error btn btn-primary fieldset-legend w-full\");"
 

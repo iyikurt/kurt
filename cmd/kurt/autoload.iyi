@@ -62,7 +62,7 @@ end
 pub def mailers_imports : Array(String)
   ["import std/text", "import std/time::{Time}", "import db/db/errors::{DBError}",
    "import web/iyi_web/templates::{raw, content_for, yield_content}",
-   "import kurt/mailers::*", "import kurt/helpers::*", "import kurt/support/locale::{t}"] + model_imports + ["import app/models::*"]
+   "import kurt/mailers::*", "import kurt/views/helpers::*", "import kurt/support/locale::{t}"] + model_imports + ["import app/models::*"]
 end
 
 pub def controllers_imports : Array(String)
@@ -70,7 +70,7 @@ pub def controllers_imports : Array(String)
    "import web/iyi_web/templates::{raw, content_for, yield_content}",
    "import kurt/controllers/errors::*", "import kurt/controllers/controller::*", "import kurt/controllers/filters::*",
    "import kurt/controllers/rendering::*", "import kurt/controllers/authentication::*", "import kurt/support/locale::{t, model_name}",
-   "import kurt/controllers/error_pages::{json_request?}", "import kurt/helpers::*"] + model_imports +
+   "import kurt/controllers/error_pages::{json_request?}", "import kurt/views/helpers::*"] + model_imports +
     ["import kurt/authentication::*", "import kurt/storage::*", "import app/models::*", "import app/mailers::*", "import app/jobs::*"]
 end
 

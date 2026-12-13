@@ -6,7 +6,7 @@ import std/text
 
 # What the macros expand to names these.
 pub import web/iyi_web/templates
-pub import helpers
+pub import views/helpers
 
 # Renders `app/views/<name>.eiy` inside `app/views/layouts/application.eiy`,
 # from an action in `app/controllers/`: `render "posts/index"`.
@@ -100,7 +100,7 @@ end
 pub macro form_with(model = nil, url = nil, method = nil, scope = nil, multipart = false, **attrs, &block)
   {% f = block.args.empty? ? "__kurt_form".id : block.args[0] %}
   {% klass = attrs[:class] %}
-  {{ f }} = __kurt_form_builder({{ model }}, {{ url }}, {{ method }}, {{ scope }}, {{ klass }}, {{ multipart }}, ::Kurt::Helpers.attributes_html({% for key, value in attrs %}{% if key.stringify != "class" %}{{ key }}: {{ value }}, {% end %}{% end %}))
+  {{ f }} = __kurt_form_builder({{ model }}, {{ url }}, {{ method }}, {{ scope }}, {{ klass }}, {{ multipart }}, ::Kurt::Views::Helpers.attributes_html({% for key, value in attrs %}{% if key.stringify != "class" %}{{ key }}: {{ value }}, {% end %}{% end %}))
   __iyi_web_io__.output({{ f }}.open_tag)
   {{ block.body }}
   __iyi_web_io__.output({{ f }}.close_tag)

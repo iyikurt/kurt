@@ -1385,9 +1385,9 @@ The model, fixture, authentication, jobs and storage tests pass on both SQLite a
 | `controllers/rendering.iyi` | `render`, `form_with`, `form_style` |
 | `controllers/routing.iyi` | `resources`, `namespace`, `root`, `get`/`post`/..., `kurt routes`' table |
 | `controllers/authentication.iyi` | `authentication_helpers`, `authentication_for`, `sign_in` in tests |
-| `strong_parameters.iyi` | `params.require(...).permit(...)` |
-| `helpers.iyi` | view helpers |
-| `forms.iyi` | `form_with`'s form builder |
+| `controllers/strong_parameters.iyi` | `params.require(...).permit(...)` |
+| `views/helpers.iyi` | view helpers |
+| `views/forms.iyi` | `form_with`'s form builder |
 | `authentication.iyi` | `authentication :...` in a model: passwords, signed tokens, lock, tracking; the sign-in rate limit |
 | `cmd/kurt/authentication_generators.iyi` | `kurt generate authentication`, and the controllers, views, mails and routes Kurt ships |
 | `storage.iyi` | `has_one_attached`, `has_many_attached`, disk storage, `/files/...` |

@@ -1,8 +1,8 @@
-module test/helpers_test
+module test/views/helpers_test
 
 import std/text
 import std/time::{Time}
-import helpers::*
+import views/helpers::*
 
 assert truncate("Hello world", length: 8) == "Hello..."
 assert truncate("Short", length: 8) == "Short"
