@@ -1,9 +1,9 @@
-module test/migrator_test
+module test/databases/migrator_test
 
 import db
 import sqlite
 import db/db/errors::{DBError}
-import migrator::*
+import databases/migrator::*
 
 URL = "sqlite3:%3Amemory%3A?max_pool_size=1"
 DIR = "test/fixtures/migrations"

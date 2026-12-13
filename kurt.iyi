@@ -12,8 +12,8 @@
 #   import kurt/controllers/routing::*     resources, root, get, post, ...
 #   import kurt/controllers/errors::*      Unauthorized, Forbidden, Halt
 #   import kurt/controllers/error_pages::{install_error_pages}
-#   import kurt/datasource::{database}
-#   import kurt/migrator::*      what `kurt db:migrate` runs
+#   import kurt/databases/datasource::{database}
+#   import kurt/databases/migrator::*      what `kurt db:migrate` runs
 #
 # `kurt new` writes an application that does this already; see README.md.
 module kurt

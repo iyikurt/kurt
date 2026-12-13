@@ -25,12 +25,12 @@ import pg
 import db/db/core::{Database}
 import db/db/errors::{DBError}
 import support/environment::{database_url, postgres_url?}
-import migrator::{migrate, rollback, status, MigrationError, Migration}
+import databases/migrator::{migrate, rollback, status, MigrationError, Migration}
 import support/inflector::{underscore, camelize}
 import cmd/kurt/generators::*
 import cmd/kurt/authentication_generators::*
 import cmd/kurt/autoload::*
-import schema::{Table, introspect, to_json, parse, find}
+import databases/schema::{Table, introspect, to_json, parse, find}
 import fixtures::{FixtureSet, read_fixture_sets}
 import cmd/kurt/exporter::{get_paths, output_file, local_links}
 import cmd/kurt/version_check::{version_mismatch}

@@ -1,0 +1,33 @@
+# Opens the application's database and keeps its one connection pool.
+#
+#   database.exec("DELETE FROM posts")!
+#
+# The URL is `database_url`: DATABASE_URL, or `sqlite3:./db/<env>.sqlite3`. A
+# `Database` is `Share`, so routes on every core may use it. Importing this
+# module registers the SQLite and PostgreSQL drivers, so a postgres:// URL in
+# DATABASE_URL is all an application on PostgreSQL needs.
+module databases/datasource
+
+import db
+import sqlite
+import pg
+import db/db/core::{Database}
+import support/environment::{database_url, pool_url, postgres_url?, numbered_placeholders}
+
+DATABASE = Db.open(pool_url(database_url)).or_panic
+POSTGRES = postgres_url?(database_url)
+
+# Returns the pool, which opens when the program starts.
+pub def database : Database
+  DATABASE
+end
+
+# Whether the application runs on PostgreSQL.
+pub def postgres? : Bool
+  POSTGRES
+end
+
+# Returns *sql* with its `?` placeholders as this database writes them.
+pub def placeholders(sql : String) : String
+  POSTGRES ? numbered_placeholders(sql) : sql
+end

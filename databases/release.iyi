@@ -1,14 +1,17 @@
-# What a release binary does besides serving: `./bin/blog db:migrate` on a
-# server that has the binary and no source. `kurt build` puts the
-# application's migrations inside it, so the binary migrates the database
-# it is pointed at (DATABASE_URL) to the schema it was built for.
-module release
+# Runs the database commands of a release binary.
+#
+#   ./bin/blog db:migrate
+#
+# They are for a server that has the binary and no source. `kurt build` puts the
+# application's migrations inside the binary, so it migrates the database in
+# DATABASE_URL to the schema it was built for.
+module databases/release
 
 import std/text
 import db/db/errors::{DBError}
-import datasource::{database}
+import databases/datasource::{database}
 import support/environment::{database_url}
-import migrator::{migrate, status, from_files, Migration, MigrationError}
+import databases/migrator::{migrate, status, from_files, Migration, MigrationError}
 
 USAGE = <<-TEXT
 Commands:
@@ -16,8 +19,8 @@ Commands:
   db:status    which of them have run
 TEXT
 
-# Runs *command* with the migrations *files* (path, text); answers the exit
-# status.
+# Runs *command* with the migrations in *files*, (path, text) pairs, and returns
+# the exit status.
 pub def run_database_command(command : String, files : Array(Tuple(String, String))) : Int32
   migrations = case found = from_files(files)
                in Array(Migration) then found

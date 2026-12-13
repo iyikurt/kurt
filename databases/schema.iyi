@@ -1,7 +1,8 @@
-# The database's tables and columns, as `db/schema.json`: what
-# `kurt db:migrate` reads back from the database after migrating, and what
-# the autoloader declares a model's fields from: a column is written once, in its migration, and a build
-# needs no database to know it.
+# Reads and writes `db/schema.json`, the list of the database's tables and columns.
+#
+# `kurt db:migrate` writes the file from the database after it migrates. The
+# autoloader reads it to declare each model's fields. So a column is written
+# once, in its migration, and a build needs no database.
 #
 #   {
 #     "posts": [
@@ -14,7 +15,7 @@
 # `type` is the iyi type the field is declared with: nilable when the column
 # may hold NULL. A column whose type has no iyi counterpart here (a BLOB) has
 # no `type`, and the model declares it by hand if it needs it.
-module schema
+module databases/schema
 
 import std/text
 import std/json::{JSON, Any}
@@ -22,6 +23,7 @@ import db/db/core::{Database}
 import db/db/errors::{DBError}
 import support/environment::{postgres_url?}
 
+# A column: its name, its SQL type and its iyi type ("" for none).
 pub class Column
   getter name : String
   getter sql : String
@@ -31,6 +33,7 @@ pub class Column
   end
 end
 
+# A table and its columns, in their order.
 pub class Table
   getter name : String
   getter columns : Array(Column)
@@ -39,7 +42,7 @@ pub class Table
   end
 end
 
-# The iyi type of a column of SQL type *sql*, or "" for none. SQLite keeps a
+# Returns the iyi type of a column of SQL type *sql*, or "" for none. SQLite keeps a
 # column's declared type name, which is how BOOLEAN and DATETIME columns are
 # told from INTEGER and TEXT ones there.
 pub def iyi_type(sql : String, nullable : Bool, postgres : Bool) : String
@@ -87,7 +90,7 @@ def postgres_tables(db : Database) : Array(Table) | DBError
   tables
 end
 
-# What the database at *url* holds now, schema_migrations aside.
+# Reads the tables of the database at *url*, without schema_migrations.
 pub def introspect(db : Database, url : String) : Array(Table) | DBError
   postgres_url?(url) ? postgres_tables(db) : sqlite_tables(db)
 end
@@ -96,8 +99,8 @@ def quote(text : String) : String
   "\"" + text.gsub("\\", "\\\\").gsub("\"", "\\\"") + "\""
 end
 
-# Tables by name, columns in their order, one column a line: a migration
-# shows up in a diff as the lines it changed.
+# Writes *tables* as the text of schema.json, one column on each line, so a
+# migration shows up in a diff as the lines it changed.
 pub def to_json(tables : Array(Table)) : String
   return "{}\n" if tables.empty?
   blocks = tables.map do |table|
@@ -118,7 +121,7 @@ def text_field(fields : Hash(String, Any), key : String) : String
   end
 end
 
-# The tables in a schema.json; none for a file that is not one.
+# Returns the tables in the text of a schema.json, or none when it is not one.
 pub def parse(text : String) : Array(Table)
   tables = [] of Table
   document = JSON.parse?(text)
@@ -139,6 +142,7 @@ pub def parse(text : String) : Array(Table)
   tables
 end
 
+# Returns the table called *name*, or nil.
 pub def find(tables : Array(Table), name : String) : Table?
   tables.find { |table| table.name == name }
 end

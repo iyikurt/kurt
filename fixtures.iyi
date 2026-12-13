@@ -31,7 +31,7 @@ import db/db/core::{Database}
 import db/db/errors::{DBError}
 import db/db/value::{DBValue}
 import support/environment::{numbered_placeholders}
-import schema::{Table, Column, find}
+import databases/schema::{Table, Column, find}
 
 pub class Fixture
   getter label : String

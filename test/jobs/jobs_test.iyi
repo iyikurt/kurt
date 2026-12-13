@@ -3,7 +3,7 @@ module test/jobs/jobs_test
 import std/text
 import std/time::{Time}
 import db/db/errors::{DBError}
-import datasource::{database, postgres?}
+import databases/datasource::{database, postgres?}
 import model/errors::*
 import model/transactions::*
 import model/querying::*

@@ -1399,15 +1399,15 @@ The model, fixture, authentication, jobs and storage tests pass on both SQLite a
 | `testing.iyi` | the `dispatch` an application's tests send requests with |
 | `cmd/kurt/exporter.iyi` | `kurt export`'s routes, output files and links |
 | `cmd/kurt/version_check.iyi` | whether an application requires this kurt's own Kurt |
-| `migrator.iyi` | timestamped SQL migrations |
-| `release.iyi` | the release binary's `db:migrate` / `db:status` commands |
+| `databases/migrator.iyi` | timestamped SQL migrations |
+| `databases/release.iyi` | the release binary's `db:migrate` / `db:status` commands |
 | `fixtures.iyi` | reads `test/fixtures/*.yml` and loads them into the test database |
-| `datasource.iyi` | connection pool, placeholder dialect |
+| `databases/datasource.iyi` | connection pool, placeholder dialect |
 | `support/environment.iyi` | `KURT_ENV`, `DATABASE_URL` |
 | `support/inflector.iyi` | plural/singular, `underscore`, `camelize` |
 | `cmd/kurt/generators.iyi` | the files `new` and `generate` write |
 | `cmd/kurt/autoload.iyi` | modules from the headerless application files |
-| `schema.iyi` | `db/schema.json`: reading tables, SQL → iyi type mapping |
+| `databases/schema.iyi` | `db/schema.json`: reading tables, SQL → iyi type mapping |
 | `cmd/kurt.iyi` | the CLI |
 
 ## License

@@ -14,7 +14,7 @@ module model/transactions
 
 import db/db/core
 import db/db/errors::{DBError}
-import datasource::{database}
+import databases/datasource::{database}
 
 pub class Transaction
   getter inner : ::Db::Core::Transaction

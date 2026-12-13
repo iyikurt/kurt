@@ -1,5 +1,5 @@
-# Migrations: plain SQL files named by a timestamp, and a table recording
-# which have run.
+# Runs migrations: plain SQL files named by a timestamp, and a table of those
+# that have run.
 #
 #   db/migrations/20261123153000_create_posts.sql
 #
@@ -12,7 +12,7 @@
 # Each migration runs in a transaction with the row that records it, so one
 # that fails leaves nothing behind and runs again next time. A migration
 # that has been shared is never edited; a change is a new migration.
-module migrator
+module databases/migrator
 
 import std/text
 import std/dir::{Dir}
@@ -20,6 +20,7 @@ import db/db/core::{Database, Transaction}
 import db/db/errors::{DBError}
 import support/environment::{postgres_url?, numbered_placeholders}
 
+# A migration file, with its two sections read.
 pub class Migration
   getter version : String
   getter name : String
@@ -70,7 +71,7 @@ pub def parse_sections(source : String) : Tuple(String, String)
   {up.strip, down.strip}
 end
 
-# The statements of a section, split at semicolons outside quotes.
+# Returns the statements of a section, split at semicolons outside quotes.
 pub def statements(sql : String) : Array(String)
   out = [] of String
   current = ""
@@ -91,15 +92,15 @@ pub def statements(sql : String) : Array(String)
   out.reject { |s| s.lines.all? { |l| l.strip.empty? || l.strip.starts_with?("--") } }
 end
 
-# Every migration in *dir*, oldest first.
+# Reads every migration in *dir*, oldest first.
 pub def load(dir : String) : Array(Migration) | MigrationError
   return [] of Migration unless Dir.exists?(dir)
   names = Dir.entries(dir).select { |f| f.ends_with?(".sql") }.sorted
   from_files(names.map { |file| {dir + "/" + file, File.read(dir + "/" + file)} })
 end
 
-# Migrations from (path, text) pairs: what `load` reads from db/migrations,
-# and what a release binary carries inside it (`./bin/app db:migrate`).
+# Returns the migrations in *files*, (path, text) pairs: what `load` reads from
+# db/migrations, or what a release binary carries (`./bin/app db:migrate`).
 pub def from_files(files : Array(Tuple(String, String))) : Array(Migration) | MigrationError
   found = [] of Migration
   files.sorted_by { |pair| File.basename(pair[0]) }.each do |pair|
@@ -126,7 +127,7 @@ def ensure_table(db : Database) : Nil | DBError
   nil
 end
 
-# The versions that have run.
+# Returns the versions that have run.
 pub def applied(db : Database) : Array(String) | DBError
   ensure_table(db)!
   db.query_all("SELECT version FROM schema_migrations ORDER BY version", as: String)
@@ -144,8 +145,8 @@ def apply(tx : Transaction, postgres : Bool, migration : Migration, direction : 
   true
 end
 
-# Runs every migration not yet recorded, oldest first; answers the ones it
-# ran. Stops at the first that fails, with the ones before it applied.
+# Runs every migration not yet recorded, oldest first, and returns the ones it
+# ran. It stops at the first that fails; the ones before it stay applied.
 pub def migrate(db : Database, url : String, dir : String) : Array(Migration) | MigrationError | DBError
   migrate(db, url, load(dir)!)
 end
@@ -162,7 +163,7 @@ pub def migrate(db : Database, url : String, migrations : Array(Migration)) : Ar
   ran
 end
 
-# Undoes the last *steps* migrations that ran, newest first.
+# Undoes the last *steps* migrations that ran, newest first, and returns them.
 pub def rollback(db : Database, url : String, dir : String, steps : Int32 = 1) : Array(Migration) | MigrationError | DBError
   postgres = postgres_url?(url)
   done = applied(db)!
@@ -178,7 +179,7 @@ pub def rollback(db : Database, url : String, dir : String, steps : Int32 = 1) :
   undone
 end
 
-# Each migration in *dir* and whether it has run.
+# Returns each migration in *dir* and whether it has run.
 pub def status(db : Database, dir : String) : Array(Tuple(Migration, Bool)) | MigrationError | DBError
   status(db, load(dir)!)
 end

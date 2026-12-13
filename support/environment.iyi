@@ -4,7 +4,7 @@
 #   DATABASE_URL=postgres://...  # sqlite3:./db/<env>.sqlite3 by default
 #   SESSION_SECRET=...           # required in production
 #
-# Nothing here opens a connection: `kurt/datasource` holds the pool, and the
+# Nothing here opens a connection: `kurt/databases/datasource` holds the pool, and the
 # CLI opens its own for `db:migrate`.
 module support/environment
 

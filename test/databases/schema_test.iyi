@@ -1,10 +1,10 @@
-module test/schema_test
+module test/databases/schema_test
 
 import std/text
 import db
 import sqlite
 import db/db/errors::{DBError}
-import schema::*
+import databases/schema::*
 
 # type mapping
 assert iyi_type("TEXT", false, false) == "String"

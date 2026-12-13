@@ -7,7 +7,7 @@ import std/time::{Time}
 import db/db/core::{Database}
 import db/db/errors::{DBError}
 import db/db/value::{DBValue}
-import datasource::{database, placeholders, postgres?}
+import databases/datasource::{database, placeholders, postgres?}
 import model/errors::{NotFound, CastError}
 import model/transactions::{Transaction, session_for}
 import model/casting::{number, value_as}

@@ -7,7 +7,7 @@ import web/iyi_web/router::{Router, RouteHandler}
 import web/iyi_web/harness::*
 import web/iyi_web/handler::{chain}
 import web/iyi_web/session::{SessionHandler}
-import datasource::{database}
+import databases/datasource::{database}
 import model/errors::*
 import model/transactions::*
 import model/querying::*

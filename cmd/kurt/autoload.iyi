@@ -34,7 +34,7 @@ module cmd/kurt/autoload
 
 import std/text
 import support/inflector::{pluralize, underscore}
-import schema::{Table, Column, find}
+import databases/schema::{Table, Column, find}
 import fixtures::{FixtureSet, fixture_id}
 
 pub class Source
@@ -91,7 +91,7 @@ pub def entry_imports : Array(String)
    "import web/iyi_web/csrf::{CSRFHandler}", "import web/iyi_web/override::{OverrideMethodHandler}",
    "import web/iyi_web/security_headers::{SecurityHeadersHandler}", "import web/iyi_web/request_id::{RequestIdHandler}",
    "import web/iyi_web/config::{config}", "import kurt/support/locale::{set_locale}",
-   "import kurt/release::{run_database_command}", "import kurt/support/environment::{session_secret, production?}",
+   "import kurt/databases/release::{run_database_command}", "import kurt/support/environment::{session_secret, production?}",
    "import kurt/jobs::{in_server?, stop_workers}", "import app/jobs::{work_jobs}",
    "import app/routes::*"]
 end
@@ -575,8 +575,8 @@ end
 pub def fixtures_module(sets : Array(FixtureSet), models : Array(Tuple(String, String)), dir : String = "test/fixtures", schema_path : String = "db/schema.json") : String
   out = "# Written by kurt from test/fixtures; edit those, not this.\nmodule app/fixtures\n\n"
   out += "import std/file\nimport kurt/model/errors\nimport app/models::*\n"
-  out += "import db/db/errors::{DBError}\nimport kurt/datasource::{database, postgres?}\n"
-  out += "import kurt/schema::{Table, parse}\nimport kurt/fixtures::{reload_fixtures}\n\n"
+  out += "import db/db/errors::{DBError}\nimport kurt/databases/datasource::{database, postgres?}\n"
+  out += "import kurt/databases/schema::{Table, parse}\nimport kurt/fixtures::{reload_fixtures}\n\n"
   unless sets.empty?
     # Each test file imports this module, so each starts with the fixtures.
     out += "case failure = reload_fixtures(database, postgres?, parse(File.read(" + string_literal(schema_path) + ")), " + string_literal(dir) + ")\n"
