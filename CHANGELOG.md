@@ -1,0 +1,73 @@
+# Changelog
+
+A change marked **Breaking** needs something from an application. To move one to
+a release, install that release's `kurt` and change the `require` line in the
+application's `iyi.mod` to its version.
+
+## 0.5.0 (unreleased)
+
+- **Breaking:** Kurt's modules moved into a folder per library. An application
+  whose files import none of them by name has nothing to change: `kurt` adds
+  their imports. Otherwise:
+
+  | 0.4.0 | 0.5.0 |
+  |---|---|
+  | `kurt/model/<file>` | `kurt/models/<file>` |
+  | `kurt/model/passwords` | `kurt/models/authentication/passwords` |
+  | `kurt/authentication` | `kurt/models/authentication`, and its parts `tokens`, `credentials`, `rate_limit` below it |
+  | `kurt/datasource`, `schema`, `migrator`, `release` | `kurt/databases/...` |
+  | `kurt/environment`, `inflector`, `json_writer`, `locale` | `kurt/support/...` |
+  | `kurt/helpers`, `kurt/forms` | `kurt/views/helpers`, `kurt/views/forms` |
+  | `kurt/strong_parameters` | `kurt/controllers/strong_parameters` |
+  | `kurt/storage` | `kurt/storage/attached`, `attachments`, `content_type`, `routes` |
+  | `kurt/jobs` | `kurt/jobs/job`, `arguments`, `queue`, `worker` |
+  | `kurt/mailers` | `kurt/mailers/mailer`, `message`, `smtp`, `errors` |
+  | `kurt/testing`, `kurt/fixtures` | `kurt/testing/requests`, `kurt/testing/fixtures` |
+
+- **Breaking:** an uploaded file's type comes from its first bytes, not from
+  what the browser says, and `content_types:` checks that type.
+- **Breaking:** opened at their own address, plain text, audio and video are sent
+  as downloads, as every type but images and PDFs is now. HTML, XML, SVG and
+  JavaScript are sent as `application/octet-stream`, so an `<img>` no longer
+  shows an uploaded SVG.
+- The AGENTS.md of a new application has a Security section.
+- The README is an introduction; its chapters are the guides in
+  [docs/guides](docs/guides/README.md).
+
+## 0.4.0 (2026-11-28)
+
+- **Breaking:** `kurt/model` and `kurt/controllers` are split into
+  `kurt/model/...` and `kurt/controllers/...`.
+- Translations: `config/locales/*.yml`, `set_locale`, and `t` for every message
+  Kurt shows.
+- `kurt` stops when the application requires another Kurt than its own.
+- Fixes for columns named after iyi keywords, nullable `has_many` keys,
+  NamedTuples in `json`, locals in `render`, `pluck` of a `Time`, and the query
+  string in tests.
+
+## 0.3.0 (2026-11-28)
+
+- **Breaking:** the modules only the `kurt` command uses moved under `cmd/kurt/`.
+- Waiting for a database connection no longer sleeps 200 ms.
+- `exists?` asks with `EXISTS`, errors of `.json` requests are JSON, and
+  resources under `/people` are keyed by `person_id`.
+
+## 0.2.0 (2026-11-28)
+
+- `form_with` and a form builder; scaffolds use it.
+- Mailers with text and HTML views, over SMTP.
+- `kurt generate authentication`: sign-up, sign-in, password reset, remember me,
+  confirmation, locking, tracking and timeout. **Breaking:** it replaces
+  `has_secure_password`, `sign_in_as` and `allow_unauthenticated_access`.
+- Background jobs on a database queue, `kurt jobs` and `deliver_later`.
+- `joins`, `pluck`, calculations, `group_by`, `or_where`, `distinct`, `select`
+  and `has_many through:`.
+- `insert_all` and `upsert_all`.
+- File uploads: `has_one_attached` and `has_many_attached`.
+- `make install` and `kurt dev` work on Windows.
+
+## 0.1.0 (2026-11-27)
+
+- The first release: models, controllers, views, generators, migrations,
+  `kurt dev` with hot reload, `kurt test` with fixtures, `kurt build` and
+  `kurt export`, on SQLite and PostgreSQL.

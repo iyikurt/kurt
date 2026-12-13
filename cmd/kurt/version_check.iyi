@@ -32,5 +32,5 @@ pub def version_mismatch(mod : String, cli : String) : String?
   "this application requires Kurt " + required + ", and this kurt is " + cli + ".\n" +
     "  To move the application to " + cli + ", change the require line in iyi.mod to\n" +
     "    require " + PACKAGE + " v" + cli + " as kurt\n" +
-    "  (README.md's upgrading notes say what changed). To keep it on " + required + ", use the kurt of that release."
+    "  (CHANGELOG.md says what changed). To keep it on " + required + ", use the kurt of that release."
 end

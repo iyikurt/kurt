@@ -15,7 +15,7 @@
 #   import kurt/databases/datasource::{database}
 #   import kurt/databases/migrator::*       what `kurt db:migrate` runs
 #
-# `kurt new` writes an application that does this already; see README.md.
+# `kurt new` writes an application that does this already; see docs/guides/.
 module kurt
 
 import version
