@@ -133,6 +133,7 @@ assert got.status_code == 200
 assert got.headers["Content-Disposition"]?.as(String).starts_with?("inline")
 html = ada.documents.all.as(Array(Attachment)).find { |d| d.filename == "b.html" }.as(Attachment)
 assert dispatch(app, "GET", html.url).response.headers["Content-Disposition"]?.as(String).starts_with?("attachment")
+assert dispatch(app, "GET", html.url).response.headers["Content-Type"]?.as(String) == "application/octet-stream"
 assert dispatch(app, "GET", "/files/" + "0" * 48 + "/x.png").response.status_code == 404
 assert dispatch(app, "GET", "/files/nothex/x.png").response.status_code == 404
 
@@ -140,6 +141,9 @@ assert dispatch(app, "GET", "/files/nothex/x.png").response.status_code == 404
 before = Profile.count.as(Int64)
 res = post_form(app, multipart([{"profile[name]", "Bob"}], [{"profile[avatar]", "x.gif", "image/gif", "GIF89a"}]))
 assert res.status_code == 422
+assert res.body.includes?("Avatar is not a file of an allowed type")
+res = post_form(app, multipart([{"profile[name]", "Bob"}], [{"profile[avatar]", "me.png", "image/png", "<script>alert(1)</script>"}]))
+assert res.status_code == 422                               # a page that says it is an image
 assert res.body.includes?("Avatar is not a file of an allowed type")
 res = post_form(app, multipart([{"profile[name]", "Bob"}], [{"profile[avatar]", "big.png", "image/png", "x" * 2000}]))
 assert res.body.includes?("Avatar is too large")

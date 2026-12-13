@@ -1,0 +1,62 @@
+module test/storage/content_type_test
+
+import std/text
+import storage/content_type::*
+import storage/attachments::{clean_filename}
+
+PNG  = "\x89PNG\r\n\x1a\n...."
+DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+# the bytes decide, whatever the browser says
+{PNG => "image/png", "\xFF\xD8\xFF\xE0" => "image/jpeg", "GIF89a.." => "image/gif", "RIFF\xF0\x90\x80\x80WEBP" => "image/webp",
+ "\0\0\0\x1cftypavif" => "image/avif", "\0\0\0\x1cftypisom" => "video/mp4", "%PDF-1.7" => "application/pdf",
+ "PK\x03\x04.." => "application/zip", "MZ\x90" => "application/x-msdownload", "\x7FELF" => "application/x-executable"}.each do |head, type|
+  assert content_type_of(head, "x.txt", "text/plain") == type
+end
+
+# a page or a drawing sent as an image
+["<!DOCTYPE html><p>", " \n<HTML>", "\xEF\xBB\xBF<html>", "<script>alert(1)</script>", "<!-- x --><b>", "<p>x"].each do |page|
+  assert content_type_of(page, "me.png", "image/png") == "text/html"
+end
+["<svg xmlns='x'>", "<?xml version='1.0'?><!-- x --><SVG>"].each do |drawing|
+  assert content_type_of(drawing, "me.png", "image/png") == "image/svg+xml"
+end
+assert content_type_of("<?xml version='1.0'?><a/>", "a.xml", "") == "application/xml"
+
+# the bytes say nothing: the browser's type, then the extension's
+assert content_type_of("a,b", "a.csv", "Text/CSV; charset=utf-8") == "text/csv"
+assert content_type_of("a,b", "a.csv", "application/octet-stream") == "text/csv"
+assert content_type_of("a < b", "a.txt", "") == "text/plain"
+assert content_type_of("BMW", "a.txt", "text/plain") == "text/plain"
+assert content_type_of("<button>", "a.txt", "text/plain") == "text/plain"
+assert content_type_of("", "a", "") == "application/octet-stream"
+["nonsense", "a/b/c", "/png", "image/", "image/p ng", "image/\r\nX: y"].each do |given|
+  assert content_type_of("x", "a", given) == "application/octet-stream"
+end
+
+# a zip file can be a document; it cannot be an image
+assert content_type_of("PK\x03\x04", "a.docx", DOCX) == DOCX
+assert content_type_of("PK\x03\x04", "a.docx", "") == DOCX
+assert content_type_of("PK\x03\x04", "a.png", "image/png") == "application/zip"
+assert content_type_of("\0\0\0\x1cftypM4A ", "a.m4a", "audio/mp4") == "audio/mp4"
+
+# shown in the page: only types on the list, in any case
+["image/png", "IMAGE/PNG", "application/pdf"].each { |type| assert inline?(type) }
+["image/svg+xml", "image/SVG+XML", "text/html", "text/plain", "video/mp4", "image/unheard-of", ""].each { |type| assert !inline?(type) }
+
+# sent without its type: what a browser could run
+["image/SVG+XML", "Text/HTML", "application/xhtml+xml", "text/javascript", "application/rss+xml", ""].each do |type|
+  assert served_type(type) == "application/octet-stream"
+end
+assert served_type("video/mp4") == "video/mp4"
+assert served_type(DOCX) == DOCX
+
+# names
+assert clean_filename("../../etc/passwd") == "passwd"
+assert clean_filename("C:\\docs\\me.png") == "me.png"
+assert clean_filename("gpj.\u{202E}exe") == "gpj.-exe"
+assert clean_filename("a%$|:;<>?*\"'\r\n\tb.png") == "a--------------b.png"
+assert clean_filename("çiğdem résumé.pdf") == "çiğdem résumé.pdf"
+assert clean_filename("..") == "file"
+assert clean_filename("") == "file"
+assert clean_filename("bad\xFFname") == "bad\u{FFFD}name"     # PostgreSQL refuses bytes that are not UTF-8

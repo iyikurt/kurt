@@ -1,0 +1,167 @@
+# Decides what type an uploaded file is, and how it may be served.
+#
+#   file_type(upload.path, "me.png", "text/plain")   # "image/png"
+#   inline?("image/svg+xml")                         # false
+#   served_type("image/svg+xml")                     # "application/octet-stream"
+#
+# The browser writes an upload's type, so an attacker can write any. The first
+# bytes of the file decide where they are known; the type the browser sent, and
+# then the file's extension, are asked only when they say nothing.
+module storage/content_type
+
+import std/text
+import std/file::{File}
+
+BINARY = "application/octet-stream"
+
+# Whether a browser shows this type in the page. Any other is sent as a
+# download.
+pub def inline?(content_type : String) : Bool
+  case media_type(content_type)
+  when "image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp", "image/tiff",
+       "image/vnd.microsoft.icon", "image/vnd.adobe.photoshop", "application/pdf"
+    true
+  else
+    false
+  end
+end
+
+# Returns the type to send a file with: its own, or application/octet-stream
+# when a browser could run it as a page or a script.
+pub def served_type(content_type : String) : String
+  type = media_type(content_type)
+  case type
+  when "", "text/html", "text/xml", "application/xml", "text/cache-manifest", "application/postscript",
+       "application/x-shockwave-flash", "text/javascript", "application/javascript", "application/x-javascript",
+       "text/ecmascript", "application/ecmascript"
+    BINARY
+  else
+    type.ends_with?("+xml") ? BINARY : type
+  end
+end
+
+# Returns the type of a file from its first bytes, the type the browser sent
+# and its name, asked in that order.
+pub def content_type_of(head : String, filename : String, given : String) : String
+  claimed = media_type(given)
+  claimed = named_type(filename) if claimed.empty? || claimed == BINARY
+  found = signature_type(head)
+  return claimed if found.nil? || refines?(claimed, found)
+  found
+end
+
+# Returns the type of the file at *path*, from its first 4 KB.
+pub def file_type(path : String, filename : String, given : String) : String
+  head = ""
+  File.open(path) { |io| head = io.read_bytes(4096) }
+  content_type_of(head, filename, given)
+end
+
+# `Image/PNG; charset=x` as `image/png`; "" when it is not a type.
+def media_type(text : String) : String
+  type = text.split(";").first.strip.downcase
+  return "" unless type.count('/') == 1 && !type.starts_with?("/") && !type.ends_with?("/")
+  type.each_char { |c| return "" unless c.ascii_alphanumeric? || "/!#$&-^_.+".includes?(c.to_s) }
+  type
+end
+
+def named_type(filename : String) : String
+  lower = filename.downcase
+  {
+    ".png" => "image/png", ".jpg" => "image/jpeg", ".jpeg" => "image/jpeg", ".gif" => "image/gif",
+    ".webp" => "image/webp", ".svg" => "image/svg+xml", ".pdf" => "application/pdf", ".txt" => "text/plain",
+    ".csv" => "text/csv", ".html" => "text/html", ".htm" => "text/html", ".mp4" => "video/mp4",
+    ".mp3" => "audio/mpeg", ".zip" => "application/zip",
+    ".docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  }.each { |ext, type| return type if lower.ends_with?(ext) }
+  BINARY
+end
+
+# Whether *claimed* is a kind of *found*, which the first bytes cannot tell
+# apart: a .docx is a zip file.
+def refines?(claimed : String, found : String) : Bool
+  case found
+  when "application/zip"
+    claimed.starts_with?("application/vnd.") || claimed == "application/epub+zip" || claimed == "application/java-archive"
+  when "application/x-ole-storage"
+    claimed.starts_with?("application/vnd.ms-") || claimed == "application/msword"
+  when "video/mp4", "video/webm", "application/ogg"
+    claimed.starts_with?("video/") || claimed.starts_with?("audio/")
+  when "application/xml"
+    claimed.ends_with?("+xml")
+  else
+    false
+  end
+end
+
+# The type the first bytes say, or nil when they are not known.
+def signature_type(head : String) : String?
+  return "image/png" if at?(head, 0, "\x89PNG\r\n\x1a\n")
+  return "image/jpeg" if at?(head, 0, "\xFF\xD8\xFF")
+  return "image/gif" if at?(head, 0, "GIF87a") || at?(head, 0, "GIF89a")
+  return "image/tiff" if at?(head, 0, "II*\0") || at?(head, 0, "MM\0*")
+  return "image/bmp" if at?(head, 0, "BM") && at?(head, 26, "\x01\0")
+  return "image/vnd.microsoft.icon" if at?(head, 0, "\0\0\x01\0")
+  return "image/vnd.adobe.photoshop" if at?(head, 0, "8BPS")
+  return riff_type(head) if at?(head, 0, "RIFF")
+  return mp4_type(head) if at?(head, 4, "ftyp")
+  return "video/webm" if at?(head, 0, "\x1A\x45\xDF\xA3")
+  return "application/ogg" if at?(head, 0, "OggS")
+  return "audio/mpeg" if at?(head, 0, "ID3")
+  return "application/pdf" if at?(head, 0, "%PDF-")
+  return "application/postscript" if at?(head, 0, "%!PS")
+  return "application/zip" if at?(head, 0, "PK\x03\x04") || at?(head, 0, "PK\x05\x06")
+  return "application/gzip" if at?(head, 0, "\x1F\x8B")
+  return "application/x-ole-storage" if at?(head, 0, "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1")
+  return "application/x-msdownload" if at?(head, 0, "MZ")
+  return "application/x-executable" if at?(head, 0, "\x7FELF")
+  markup_type(head)
+end
+
+def riff_type(head : String) : String?
+  return "image/webp" if at?(head, 8, "WEBP")
+  return "audio/wav" if at?(head, 8, "WAVE")
+  return "video/x-msvideo" if at?(head, 8, "AVI ")
+  nil
+end
+
+# MP4 and the formats that share its layout, by the brand after `ftyp`.
+def mp4_type(head : String) : String
+  return "image/avif" if at?(head, 8, "avif") || at?(head, 8, "avis")
+  return "image/heic" if at?(head, 8, "heic") || at?(head, 8, "heix") || at?(head, 8, "mif1")
+  return "video/quicktime" if at?(head, 8, "qt  ")
+  "video/mp4"
+end
+
+def markup_type(head : String) : String?
+  text = (at?(head, 0, "\xEF\xBB\xBF") ? head.lchop('\u{FEFF}') : head).lstrip.downcase
+  return nil unless text.starts_with?("<")
+  return "text/html" if text.starts_with?("<!doctype html") || text.starts_with?("<html")
+  return "image/svg+xml" if text.includes?("<svg")
+  return "application/xml" if text.starts_with?("<?xml")
+  # The tags a browser takes for the start of a page (WHATWG MIME Sniffing).
+  ["<!--", "<head", "<script", "<iframe", "<h1", "<div", "<font", "<table", "<a", "<style", "<title", "<b", "<body",
+   "<br", "<p"].each do |tag|
+    return "text/html" if text.starts_with?(tag) && (tag == "<!--" || ends_tag?(text, tag.bytesize))
+  end
+  nil
+end
+
+def ends_tag?(text : String, offset : Int32) : Bool
+  return true if offset >= text.bytesize
+  byte = text.byte_at(offset)
+  byte <= 32 || byte == 62 || byte == 47
+end
+
+# Whether *head* has the bytes of *signature* at *offset*.
+def at?(head : String, offset : Int32, signature : String) : Bool
+  return false if head.bytesize < offset + signature.bytesize
+  i = 0
+  while i < signature.bytesize
+    return false unless head.byte_at(offset + i) == signature.byte_at(i)
+    i += 1
+  end
+  true
+end

@@ -67,8 +67,7 @@ pub class AttachedOne
   # Attaches *data* as a file named *filename*.
   def attach(data : String, filename : String, content_type : String = "", on : Transaction? = nil) : Attachment | DBError
     old = ::Kurt::Storage::Attachments.attachments_of(@record_type, @record_id, @name)!
-    clean = ::Kurt::Storage::Attachments.clean_filename(filename)
-    stored = ::Kurt::Storage::Attachments.store(@record_type, @record_id, @name, data, clean, ::Kurt::Storage::Attachments.type_of(clean, content_type), on)!
+    stored = ::Kurt::Storage::Attachments.store(@record_type, @record_id, @name, data, filename, content_type, on)!
     ::Kurt::Storage::Attachments.purge(old, on)!
     stored
   end
@@ -111,8 +110,7 @@ pub class AttachedMany
   end
 
   def attach(data : String, filename : String, content_type : String = "", on : Transaction? = nil) : Attachment | DBError
-    clean = ::Kurt::Storage::Attachments.clean_filename(filename)
-    ::Kurt::Storage::Attachments.store(@record_type, @record_id, @name, data, clean, ::Kurt::Storage::Attachments.type_of(clean, content_type), on)
+    ::Kurt::Storage::Attachments.store(@record_type, @record_id, @name, data, filename, content_type, on)
   end
 
   def purge(on : Transaction? = nil) : Nil | DBError

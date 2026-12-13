@@ -849,14 +849,19 @@ Storage:
   `kurt generate attachments` writes the table's migration and keeps
   `storage/` out of git; a scaffold with an `attachment` field does it on
   its own.
-- The browser's file name is kept without its path or control
-  characters. The type is the browser's, or the extension's when it sent
-  none.
+- The browser's file name is kept without its path. Characters that mean
+  something to a shell, a path or a header become a dash.
+- The type comes from the file's first bytes, not from what the browser
+  says: an HTML page sent as `image/png` is `text/html`, and
+  `content_types:` refuses it. When the bytes say nothing (plain text, CSV),
+  the browser's type is kept, or the extension's when it sent none.
 - `GET /files/<key>/<filename>` serves the files once a migration makes
   the table.
-  - Images, PDF, audio, video and plain text are shown in the browser.
-  - Anything else, HTML and SVG included, is sent as a download, so an
-    upload cannot run script on the application's origin.
+  - Images (not SVG) and PDFs are shown in the browser. Anything else is
+    sent as a download; `<video>` and `<audio>` still play it.
+  - HTML, XML, SVG and JavaScript are sent as `application/octet-stream`, so
+    an upload cannot run script on the application's origin. An `<img>` does
+    not show an SVG for the same reason.
   - The key cannot be guessed, but anyone with the URL can fetch the file.
     Serve a private file from an action of your own (`env.send_file(attachment.path)`).
 - On a server, keep `storage/` on a disk that outlives deploys.
@@ -1392,6 +1397,7 @@ The model, fixture, authentication, jobs and storage tests pass on both SQLite a
 | `cmd/kurt/authentication_generators.iyi` | `kurt generate authentication`, and the controllers, views, mails and routes Kurt ships |
 | `storage/attached.iyi` | `has_one_attached`, `has_many_attached` |
 | `storage/attachments.iyi` | the `kurt_attachments` table, the files on disk |
+| `storage/content_type.iyi` | a file's type from its first bytes, and how it may be served |
 | `storage/routes.iyi` | `/files/...` |
 | `jobs.iyi` | `Job`, `perform_later`, the `kurt_jobs` queue, the worker loop |
 | `mailers.iyi`, `mail_views.iyi` | mailers, `deliveries`, SMTP; the program that finds a mail's views at compile time |

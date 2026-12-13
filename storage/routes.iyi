@@ -6,22 +6,17 @@
 # has it can fetch the file. Put files that need a signed-in user behind an
 # action of your own (`send_file attachment.path`).
 #
-# Images, PDFs, audio, video and plain text are shown in the browser. Anything
-# else, HTML and SVG included, is sent as a download, so an upload cannot run
-# script on the application's origin.
+# Images (not SVG) and PDFs are shown in the browser; anything else is sent as a
+# download. HTML, XML, SVG and JavaScript are sent without their type too, so an
+# upload cannot run script on the application's origin. An `<img>` does not show
+# an SVG for that reason; `<video>` and `<audio>` play.
 module storage/routes
 
 import std/text
 import db/db/errors::{DBError}
 import web/iyi_web/router::{Router}
 import storage/attachments::{Attachment, find_by_key}
-
-# Whether a browser may show this type in the page.
-pub def inline?(content_type : String) : Bool
-  return false if content_type.includes?("svg") || content_type.includes?("html") || content_type.includes?("xml")
-  content_type.starts_with?("image/") || content_type.starts_with?("video/") || content_type.starts_with?("audio/") ||
-    content_type == "application/pdf" || content_type == "text/plain"
-end
+import storage/content_type::{inline?, served_type}
 
 # Whether *key* is 48 hex digits, as `store` makes them.
 pub def key?(key : String) : Bool
@@ -39,7 +34,8 @@ pub def install_file_routes(router : Router) : Nil
     case found
     in Attachment
       env.response.headers["Cache-Control"] = "private, max-age=3600"
-      env.send_file(found.path, found.content_type, found.filename, inline?(found.content_type) ? "inline" : "attachment")
+      env.max_ranges = 1   # more ranges in one request only cost the server work
+      env.send_file(found.path, served_type(found.content_type), found.filename, inline?(found.content_type) ? "inline" : "attachment")
       ""
     in Nil
       env.response.status_code = 404

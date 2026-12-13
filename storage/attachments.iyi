@@ -28,6 +28,7 @@ import web/iyi_web/multipart::{FileUpload}
 import databases/datasource::{placeholders}
 import models/errors::{Errors}
 import models/transactions::{Transaction, session_for}
+import storage/content_type::{content_type_of, file_type}
 import support/locale::{t}
 
 # Returns where files are kept: KURT_STORAGE, or `storage` beside the application.
@@ -72,28 +73,22 @@ pub def path_for(key : String) : String
   storage_root + "/" + key[0, 2] + "/" + key[2, 2] + "/" + key
 end
 
-# Returns the type the browser sent, or what the file's name says when it sent
-# none.
-pub def type_of(filename : String, given : String) : String
-  return given unless given.empty? || given == "application/octet-stream"
-  lower = filename.downcase
-  {".png" => "image/png", ".jpg" => "image/jpeg", ".jpeg" => "image/jpeg", ".gif" => "image/gif", ".webp" => "image/webp",
-   ".svg" => "image/svg+xml", ".pdf" => "application/pdf", ".txt" => "text/plain", ".csv" => "text/csv",
-   ".mp4" => "video/mp4", ".mp3" => "audio/mpeg", ".zip" => "application/zip"}.each do |ext, type|
-    return type if lower.ends_with?(ext)
+# Returns a file name that is safe to keep and to show: what the browser sent
+# can be `../../etc/passwd`. The path goes. Characters a shell, a path or a
+# header gives a meaning, control characters, and those that turn the direction
+# of the text (`gpj.exe` shown as `exe.jpg`) become a dash.
+pub def clean_filename(name : String) : String
+  base = name.split("/").last.split("\\").last.strip
+  cleaned = String.build do |io|
+    base.each_char { |c| io << (unsafe_in_name?(c) ? '-' : c) }
   end
-  given.empty? ? "application/octet-stream" : given
+  cleaned.empty? || cleaned == "." || cleaned == ".." ? "file" : cleaned
 end
 
-# Returns a file name without a path, control characters or quotes: what the
-# browser sent can be `../../etc/passwd`.
-pub def clean_filename(name : String) : String
-  base = name.split("/").last.split("\\").last
-  cleaned = String.build do |io|
-    base.each_char { |c| io << c unless c.ord < 32 || c == '"' || c == '\'' }
-  end
-  cleaned = cleaned.strip
-  cleaned.empty? || cleaned == "." || cleaned == ".." ? "file" : cleaned
+def unsafe_in_name?(c : Char) : Bool
+  code = c.ord
+  code < 32 || code == 127 || (code >= 0x202A && code <= 0x202E) || (code >= 0x2066 && code <= 0x2069) ||
+    "%$|:;<>?*\"'".includes?(c.to_s)
 end
 
 def read_attachments(sql : String, args : Array(DBValue), on : Transaction? = nil) : Array(Attachment) | DBError
@@ -123,13 +118,14 @@ pub def find_by_key(key : String) : Attachment | Nil | DBError
 end
 
 # Keeps *data* as a new attachment of the record: the file first, then its
-# row.
+# row. Its type is what its first bytes say, then *content_type*.
 pub def store(record_type : String, record_id : Int64, name : String, data : String, filename : String, content_type : String, on : Transaction? = nil) : Attachment | DBError
   key = Random::Secure.hex(24)
   path = path_for(key)
   Dir.mkdir_p(File.dirname(path))
   File.write(path, data)
-  insert_attachment(record_type, record_id, name, key, filename, content_type, data.bytesize.to_i64, on)
+  clean = clean_filename(filename)
+  insert_attachment(record_type, record_id, name, key, clean, content_type_of(data, clean, content_type), data.bytesize.to_i64, on)
 end
 
 # Keeps an upload as it came, its temporary file copied into storage.
@@ -139,7 +135,7 @@ pub def store(record_type : String, record_id : Int64, name : String, upload : F
   Dir.mkdir_p(File.dirname(path))
   FileUtils.cp(upload.path, path)
   filename = clean_filename(upload.filename)
-  insert_attachment(record_type, record_id, name, key, filename, type_of(filename, upload.content_type), upload.size.to_i64, on)
+  insert_attachment(record_type, record_id, name, key, filename, file_type(path, filename, upload.content_type), upload.size.to_i64, on)
 end
 
 def insert_attachment(record_type : String, record_id : Int64, name : String, key : String, filename : String, content_type : String, size : Int64, on : Transaction?) : Attachment | DBError
@@ -169,7 +165,7 @@ end
 # too large.
 pub def check_upload(errors : Errors, name : String, upload : FileUpload?, types : Array(String)?, max_size : Int64?) : Nil
   return if upload.nil?
-  type = type_of(clean_filename(upload.filename), upload.content_type)
+  type = file_type(upload.path, upload.filename, upload.content_type)
   if allowed = types
     errors.add(name, t("errors.content_type", types: allowed.join(", "))) unless allowed.includes?(type)
   end

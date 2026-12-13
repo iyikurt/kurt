@@ -1293,7 +1293,9 @@ pub def agents_md(app : String) : String
     that changes data is a POST, PATCH or DELETE, never a GET. `form_with` writes the CSRF field;
     a form written by hand needs it too.
   - Uploads: give every `has_one_attached` and `has_many_attached` `content_types:` and
-    `max_size:`. Do not build a file path from a name the user chose.
+    `max_size:`. The type is read from the file's bytes, not taken from the browser. Anyone with a
+    /files/ URL can fetch the file: serve a private one from an action that checks the user.
+    Do not build a file path from a name the user chose.
   - Secrets: SESSION_SECRET, SMTP_URL, DATABASE_URL and API keys come from the environment, never
     from a file in the repository. Do not commit .env or storage/.
   - Redirects: send people only to paths you wrote (`redirect_to path_to(post)`), not to a URL
