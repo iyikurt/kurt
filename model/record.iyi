@@ -40,7 +40,7 @@ import std/text
 pub import db/db/errors
 pub import db/db/serializable
 pub import db/db/value
-pub import inflector
+pub import support/inflector
 pub import model/errors
 pub import model/transactions
 pub import model/casting
@@ -284,7 +284,7 @@ pub macro model(declaration)
   \{% end %}
 
   # Worked out once: every statement names it.
-  KURT_TABLE_NAME = \{% if ann = @type.annotation(::Kurt::Model::Errors::Table) %}\{{ ann[0] }}\{% else %}::Kurt::Inflector.pluralize(::Kurt::Inflector.underscore({{ declaration[:name] }}))\{% end %}
+  KURT_TABLE_NAME = \{% if ann = @type.annotation(::Kurt::Model::Errors::Table) %}\{{ ann[0] }}\{% else %}::Kurt::Support::Inflector.pluralize(::Kurt::Support::Inflector.underscore({{ declaration[:name] }}))\{% end %}
 
   def self.table_name : String
     KURT_TABLE_NAME

@@ -6,11 +6,11 @@ module controllers/authentication
 import std/text
 import std/time::{Time}
 import std/mutex::{Mutex}
-import environment::{env, production?}
+import support/environment::{env, production?}
 
 # What `authentication_helpers` expands to names these.
 pub import controllers/errors
-pub import locale
+pub import support/locale
 
 # Who `sign_in` signed in for the test process: "User:5", or "" for
 # nobody.
@@ -101,7 +101,7 @@ pub macro authentication_helpers(model, path = nil)
         if (last = store[{{ scope + "_last_request_at" }}]?) && (at = last.to_i64?)
           if Time.utc.to_unix - at > {{ model }}.timeout_in && env.cookies[{{ "remember_" + scope + "_token" }}]?.nil?
             store.clear
-            flash("alert", ::Kurt::Locale.t("authentication.timeout"))
+            flash("alert", ::Kurt::Support::Locale.t("authentication.timeout"))
             return nil
           end
         end
@@ -133,7 +133,7 @@ pub macro authentication_helpers(model, path = nil)
     if (store = session?) && env.request.method == "GET"
       query = env.request.query_string
       store[{{ scope + "_return_to" }}] = env.request.path + (query.empty? ? "" : "?" + query)
-      flash("alert", ::Kurt::Locale.t("authentication.unauthenticated"))
+      flash("alert", ::Kurt::Support::Locale.t("authentication.unauthenticated"))
     end
     ::Kurt::Controllers::Errors::Unauthorized.new("You need to sign in or sign up before continuing.", {{ base + "/sign_in" }})
   end

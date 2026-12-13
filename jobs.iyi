@@ -35,10 +35,10 @@ import std/random::{Random}
 import db/db/errors::{DBError}
 import db/db/value::{DBValue}
 import datasource::{database, placeholders, postgres?}
-import environment::{env}
+import support/environment::{env}
 import model/errors::{NotFound}
 import model/transactions::{Transaction, session_for}
-import json_writer
+import support/json_writer
 
 pub import std/json
 pub import model/transactions
@@ -62,7 +62,7 @@ end
 # ---------------------------------------------------------------------------
 
 pub def encode(value : String) : String
-  ::Kurt::JsonWriter.generate(value)
+  ::Kurt::Support::JsonWriter.generate(value)
 end
 
 pub def encode(value : Int32 | Int64 | Float64 | Bool) : String
@@ -83,7 +83,7 @@ end
 
 # A model: its class and id, read again when the job runs.
 pub def encode(value : T) : String forall T
-  "{\"_model\":" + ::Kurt::JsonWriter.generate(T.model_name) + ",\"id\":" + value.id.to_s + "}"
+  "{\"_model\":" + ::Kurt::Support::JsonWriter.generate(T.model_name) + ",\"id\":" + value.id.to_s + "}"
 end
 
 pub def decode(value : Any, type : String.class) : String | DecodeError

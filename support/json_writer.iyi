@@ -1,5 +1,8 @@
-# The JSON a controller's `json(data)` writes: std/json's own Builder, less
-# the runtime duplicate-key check.
+# Writes the JSON that a controller's `json(data)` sends.
+#
+#   generate({ok: true, items: [{id: 1}]})    # {"ok":true,"items":[{"id":1}]}
+#
+# It is std/json's own Builder without the runtime check for duplicate keys.
 #
 # std/json's `Builder#field` copies every key's escaped text into a String
 # and records it in a Hash per open object, so that a key written twice is
@@ -17,10 +20,11 @@
 # and `"a\xFE"`, both `"a�"`) are both written, as the reader would
 # then refuse. Kept here to measure before it moves to std/json, where the
 # check can be skipped for `derive serializable` alone.
-module json_writer
+module support/json_writer
 
 import std/json::{Builder, JSON}
 
+# A std/json `Builder` that does not check for duplicate keys.
 pub class FastBuilder < Builder
   def start_object : Nil
     before_value
@@ -52,7 +56,7 @@ pub class FastBuilder < Builder
   end
 end
 
-# *data* as `JSON.to_json` writes it, through a `FastBuilder`. A
+# Returns *data* as `JSON.to_json` writes it, through a `FastBuilder`. A
 # NamedTuple is written as an object, at any depth inside arrays, tuples
 # and string-keyed hashes, so the shape a small answer takes works:
 # `json({ok: true, items: [{id: 1}]})`. std/json has no writer for it.

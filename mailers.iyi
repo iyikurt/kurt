@@ -43,9 +43,9 @@ import std/eiy::{Eiy}
 import std/uri::{URI}
 import std/base64::{Base64}
 import std/json::{JSON, Any}
-import environment::{env}
+import support/environment::{env}
 import jobs::{enqueue}
-import json_writer
+import support/json_writer
 import db/db/errors::{DBError}
 
 pub import std/eiy
@@ -107,9 +107,9 @@ pub class Message
 
   # The mail as the queue keeps it; an attachment's bytes in base64.
   def to_json : String
-    w = ->(value : String) { ::Kurt::JsonWriter.generate(value) }
-    list = ->(values : Array(String)) { "[" + values.map { |v| ::Kurt::JsonWriter.generate(v) }.join(",") + "]" }
-    maybe = ->(value : String?) { value ? ::Kurt::JsonWriter.generate(value) : "null" }
+    w = ->(value : String) { ::Kurt::Support::JsonWriter.generate(value) }
+    list = ->(values : Array(String)) { "[" + values.map { |v| ::Kurt::Support::JsonWriter.generate(v) }.join(",") + "]" }
+    maybe = ->(value : String?) { value ? ::Kurt::Support::JsonWriter.generate(value) : "null" }
     files = @attachments.map do |file|
       "{\"filename\":" + w.call(file.filename) + ",\"data\":" + w.call(Base64.encode(file.data)) + ",\"content_type\":" + maybe.call(file.content_type) + "}"
     end

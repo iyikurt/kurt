@@ -1,7 +1,7 @@
-module test/json_writer_test
+module test/support/json_writer_test
 
 import std/json::{JSON, serializable}
-import json_writer::{generate}
+import support/json_writer::{generate}
 
 # Every value below is written by `generate` as `JSON.to_json` writes it,
 # byte for byte: the FastBuilder only skips the duplicate-key bookkeeping.

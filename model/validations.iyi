@@ -24,7 +24,7 @@ import std/time::{Time}
 import std/regex::{Regex}
 import db/db/errors::{DBError}
 import model/errors::{Errors}
-import locale::{t}
+import support/locale::{t}
 import model/querying::{Query}
 
 # What `validates` and the callback lines expand to names these.

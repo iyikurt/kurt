@@ -33,7 +33,7 @@
 module cmd/kurt/autoload
 
 import std/text
-import inflector::{pluralize, underscore}
+import support/inflector::{pluralize, underscore}
 import schema::{Table, Column, find}
 import fixtures::{FixtureSet, fixture_id}
 
@@ -56,26 +56,26 @@ end
 
 pub def models_imports : Array(String)
   ["import std/text", "import std/time::{Time}", "import std/regex::{Regex}"] + model_imports +
-    ["import kurt/authentication::*", "import kurt/storage::*", "import kurt/locale::{t}", "import app/locales"]
+    ["import kurt/authentication::*", "import kurt/storage::*", "import kurt/support/locale::{t}", "import app/locales"]
 end
 
 pub def mailers_imports : Array(String)
   ["import std/text", "import std/time::{Time}", "import db/db/errors::{DBError}",
    "import web/iyi_web/templates::{raw, content_for, yield_content}",
-   "import kurt/mailers::*", "import kurt/helpers::*", "import kurt/locale::{t}"] + model_imports + ["import app/models::*"]
+   "import kurt/mailers::*", "import kurt/helpers::*", "import kurt/support/locale::{t}"] + model_imports + ["import app/models::*"]
 end
 
 pub def controllers_imports : Array(String)
   ["import std/text", "import std/time::{Time}", "import db/db/errors::{DBError}",
    "import web/iyi_web/templates::{raw, content_for, yield_content}",
    "import kurt/controllers/errors::*", "import kurt/controllers/controller::*", "import kurt/controllers/filters::*",
-   "import kurt/controllers/rendering::*", "import kurt/controllers/authentication::*", "import kurt/locale::{t, model_name}",
+   "import kurt/controllers/rendering::*", "import kurt/controllers/authentication::*", "import kurt/support/locale::{t, model_name}",
    "import kurt/controllers/error_pages::{json_request?}", "import kurt/helpers::*"] + model_imports +
     ["import kurt/authentication::*", "import kurt/storage::*", "import app/models::*", "import app/mailers::*", "import app/jobs::*"]
 end
 
 pub def jobs_imports : Array(String)
-  ["import std/text", "import std/time::{Time}", "import db/db/errors::{DBError}", "import kurt/jobs::*", "import kurt/locale::{t}"] + model_imports +
+  ["import std/text", "import std/time::{Time}", "import db/db/errors::{DBError}", "import kurt/jobs::*", "import kurt/support/locale::{t}"] + model_imports +
     ["import kurt/storage::*", "import kurt/mailers::{perform_delivery}", "import app/models::*", "import app/mailers::*"]
 end
 
@@ -90,8 +90,8 @@ pub def entry_imports : Array(String)
    "import web/iyi_web/dsl::*", "import web/iyi_web/session::{SessionHandler}",
    "import web/iyi_web/csrf::{CSRFHandler}", "import web/iyi_web/override::{OverrideMethodHandler}",
    "import web/iyi_web/security_headers::{SecurityHeadersHandler}", "import web/iyi_web/request_id::{RequestIdHandler}",
-   "import web/iyi_web/config::{config}", "import kurt/locale::{set_locale}",
-   "import kurt/release::{run_database_command}", "import kurt/environment::{session_secret, production?}",
+   "import web/iyi_web/config::{config}", "import kurt/support/locale::{set_locale}",
+   "import kurt/release::{run_database_command}", "import kurt/support/environment::{session_secret, production?}",
    "import kurt/jobs::{in_server?, stop_workers}", "import app/jobs::{work_jobs}",
    "import app/routes::*"]
 end
@@ -557,7 +557,7 @@ pub def entry_module(app : String, config : Source?, generated : String, migrati
   queue = migrations.any? { |pair| pair[1].includes?("CREATE TABLE kurt_jobs") }
   body = header(app, entry_imports, sources)
   body += pragma(generated, 1) + database_commands(migrations) + (queue ? JOBS_COMMAND : "")
-  body += "config.env = ::Kurt::Environment.env    # \"[production] blog is ready...\"\nconfig.app_name = " + string_literal(app) + "\n\n"
+  body += "config.env = ::Kurt::Support::Environment.env    # \"[production] blog is ready...\"\nconfig.app_name = " + string_literal(app) + "\n\n"
   if source = config
     body += pragma(source.path, 1) + split_imports(source.text)[1].join("\n") + "\n"
   end

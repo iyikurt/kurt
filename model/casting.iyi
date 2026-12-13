@@ -6,7 +6,7 @@ import std/text
 import std/time::{Time}
 import db/db/value::{DBValue}
 import model/errors::{CastError}
-import locale::{t}
+import support/locale::{t}
 
 # A number a calculation answered, as a Float64 (0.0 for NULL).
 pub def number(value : DBValue) : Float64

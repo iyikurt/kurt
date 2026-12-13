@@ -4,7 +4,7 @@
 module model/errors
 
 import std/text
-import locale::{t, attribute_name}
+import support/locale::{t, attribute_name}
 
 # A query ran and found no row: `find`, `first`, a `belongs_to` link.
 pub class NotFound

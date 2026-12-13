@@ -1,14 +1,17 @@
-# Names, the way the conventions need them: `Post` -> `posts`,
-# `BlogPost` -> `blog_post`, `posts` -> `PostsController`. English rules
-# only, and only the common ones; a model with an irregular table name says
-# so with `@[Table("people")]`.
-module inflector
+# Turns a name into the forms Kurt's conventions need.
+#
+#   pluralize("post")         # "posts"
+#   underscore("BlogPost")    # "blog_post"
+#   camelize("blog_post")     # "BlogPost"
+#
+# It knows the common English rules only. A model whose table has another name
+# says so with `@[Table("people")]`.
+module support/inflector
 
 import std/text
 
-
-# A function rather than a table: routes on every core call `pluralize`,
-# and a constant Hash is mutable state they may not reach.
+# A function rather than a table, because routes on every core call
+# `pluralize`, and a constant Hash is mutable state they may not reach.
 def irregular_plural(word : String) : String?
   case word
   when "person" then "people"
@@ -23,6 +26,7 @@ def irregular_plural(word : String) : String?
   end
 end
 
+# `post` -> `posts`, `category` -> `categories`, `person` -> `people`.
 pub def pluralize(word : String) : String
   return word if word.empty?
   if plural = irregular_plural(word)
@@ -37,6 +41,7 @@ pub def pluralize(word : String) : String
   word + "s"
 end
 
+# `posts` -> `post`, the reverse of `pluralize`.
 pub def singularize(word : String) : String
   ["person", "man", "woman", "child", "mouse", "goose", "foot", "tooth"].each do |singular|
     return singular if irregular_plural(singular) == word

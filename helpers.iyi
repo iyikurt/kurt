@@ -19,7 +19,7 @@ import std/text
 import std/html::{HTML}
 import std/time::{Time}
 import web/iyi_web/templates::{SafeHTML}
-import inflector
+import support/inflector
 
 # *text* cut to *length* characters, *omission* included: "A long titl...".
 pub def truncate(text : String, length : Int32 = 30, omission : String = "...") : String
@@ -32,7 +32,7 @@ end
 # "1 comment", "3 comments"; *plural* when the word's is irregular past
 # what the inflector knows.
 pub def pluralize(count : Int32 | Int64, singular : String, plural : String? = nil) : String
-  word = count == 1 ? singular : (plural || ::Kurt::Inflector.pluralize(singular))
+  word = count == 1 ? singular : (plural || ::Kurt::Support::Inflector.pluralize(singular))
   count.to_s + " " + word
 end
 
@@ -95,7 +95,7 @@ end
 # An HTML id for a record: "post_7", or "new_post" before it is saved;
 # *prefix* in front: dom_id(post, "edit") is "edit_post_7".
 pub def dom_id(record : T, prefix : String? = nil) : String forall T
-  name = ::Kurt::Inflector.underscore(T.model_name)
+  name = ::Kurt::Support::Inflector.underscore(T.model_name)
   base = record.id == 0 ? "new_" + name : name + "_" + record.id.to_s
   prefix ? prefix + "_" + base : base
 end

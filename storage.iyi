@@ -45,7 +45,7 @@ import web/iyi_web/multipart::{FileUpload}
 import web/iyi_web/router::{Router}
 import datasource::{database, placeholders, postgres?}
 import model/errors::{Errors}
-import locale::{t}
+import support/locale::{t}
 import model/transactions::{Transaction, session_for}
 
 pub import web/iyi_web/multipart

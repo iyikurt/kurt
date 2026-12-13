@@ -1,6 +1,6 @@
 # An application's config/locales/*.yml, read by `kurt dev`, `test` and
 # `build` into the module app/locales, which hands the messages to
-# kurt/locale when the application starts. The files are the YAML a
+# kurt/support/locale when the application starts. The files are the YAML a
 # messages table needs: nested keys, each leaf a message, quoted or not:
 #
 #   tr:
@@ -101,7 +101,7 @@ end
 # The module app/locales: every message, then the language picked, so the
 # models module (which imports this one) and everything after see them.
 pub def locales_module(messages : Array(Message), chosen : String?) : String
-  out = "# Written by kurt from config/locales/*.yml; edit those, not this.\nmodule app/locales\n\nimport kurt/locale::{add_messages, set_locale}\n\n"
+  out = "# Written by kurt from config/locales/*.yml; edit those, not this.\nmodule app/locales\n\nimport kurt/support/locale::{add_messages, set_locale}\n\n"
   by_locale = {} of String => Array(Message)
   messages.each { |message| (by_locale[message.locale] ||= [] of Message) << message }
   by_locale.each do |locale, list|

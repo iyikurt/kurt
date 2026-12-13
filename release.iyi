@@ -7,7 +7,7 @@ module release
 import std/text
 import db/db/errors::{DBError}
 import datasource::{database}
-import environment::{database_url}
+import support/environment::{database_url}
 import migrator::{migrate, status, from_files, Migration, MigrationError}
 
 USAGE = <<-TEXT

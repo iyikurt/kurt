@@ -30,7 +30,7 @@ import db/db/value::{DBValue}
 import web/iyi_web/templates::{SafeHTML}
 import model/errors::{Errors}
 import helpers::{attributes_html}
-import locale::{t, attribute_name, model_name}
+import support/locale::{t, attribute_name, model_name}
 
 pub class FormBuilder
   # The name fields are kept under: "post" makes `post[title]`; nil makes

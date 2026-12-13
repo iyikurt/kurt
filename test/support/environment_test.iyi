@@ -1,6 +1,6 @@
-module test/environment_test
+module test/support/environment_test
 
-import environment::*
+import support/environment::*
 
 # what production refuses as a session secret
 assert session_secret_problem("") == "SESSION_SECRET is not set; production needs its own (openssl rand -hex 32)"

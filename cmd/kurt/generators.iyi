@@ -22,7 +22,7 @@ import std/text
 import version
 import std/time::{Time}
 import std/indexable
-import inflector::{pluralize, singularize, underscore, camelize, humanize}
+import support/inflector::{pluralize, singularize, underscore, camelize, humanize}
 
 # One `name:type` argument of `generate scaffold`.
 pub class Field

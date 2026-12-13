@@ -1,7 +1,10 @@
-# The text Kurt shows people, by key, in the application's language:
-# validation messages, field names, the authentication pages' notices and
-# mail subjects. Kurt's own English is below; an application overrides any
-# of it, or adds its own keys, in `config/locales/<language>.yml`:
+# Translates the text Kurt shows people into the application's language.
+#
+#   t("errors.too_short", count: 8)    # "is too short (minimum is 8 characters)"
+#
+# That covers validation messages, field names, the authentication pages'
+# notices and mail subjects. Kurt's own English is below. An application
+# overrides any of it, or adds its own keys, in `config/locales/<language>.yml`:
 #
 #   tr:
 #     errors:
@@ -15,13 +18,12 @@
 #
 # and picks the language in config/application.iyi: `set_locale "tr"`.
 # `kurt dev`, `test` and `build` read the files into the build, so a
-# release binary needs none beside it. `t("key")` answers the message, with
-# `%{name}` filled from its arguments; a key no table has answers itself.
-module locale
+# release binary needs none beside it.
+module support/locale
 
 import std/text
 import std/mutex::{Mutex}
-import inflector::{humanize, underscore}
+import support/inflector::{humanize, underscore}
 
 # Every language's messages, flat: "tr" => {"errors.blank" => "boş olamaz"}.
 TABLES = Mutex.new { {} of String => Hash(String, String) }
@@ -109,6 +111,7 @@ pub def set_locale(locale : String) : Nil
   nil
 end
 
+# Returns the language `t` answers in: "en" until `set_locale` changes it.
 pub def locale : String
   found = CURRENT.get { |current| current }
   found.is_a?(String) ? found : "en"

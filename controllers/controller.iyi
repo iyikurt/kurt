@@ -36,8 +36,8 @@ import web/iyi_web/templates::{SafeHTML}
 import strong_parameters::{Parameters}
 import helpers::{attributes_html}
 import forms::{FormBuilder, form_values}
-import inflector
-import json_writer
+import support/inflector
+import support/json_writer
 import controllers/errors::{Halt}
 import controllers/error_pages
 
@@ -109,9 +109,9 @@ pub class Controller
   end
 
   # Writes *data* as JSON: the text `JSON.to_json` writes, built without
-  # its per-key bookkeeping (json_writer.iyi).
+  # its per-key bookkeeping (support/json_writer.iyi).
   def json(data : T) : Nil forall T
-    @env.json(::Kurt::JsonWriter.generate(data))
+    @env.json(::Kurt::Support::JsonWriter.generate(data))
     nil
   end
 
@@ -208,7 +208,7 @@ pub class Controller
     saved = model.persisted?
     action = url || (saved ? path_to(model) : "/" + T.table_name)
     verb = method ? method.to_s : (saved ? "patch" : "post")
-    name = scope ? scope.to_s : ::Kurt::Inflector.underscore(T.model_name)
+    name = scope ? scope.to_s : ::Kurt::Support::Inflector.underscore(T.model_name)
     FormBuilder.new(name.empty? ? nil : name, action, verb, form_style, form_values(model), model.errors, saved, T.model_name, csrf_field, html_class, multipart, attrs)
   end
 

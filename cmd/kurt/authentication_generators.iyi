@@ -9,7 +9,7 @@
 module cmd/kurt/authentication_generators
 
 import std/text
-import inflector::{pluralize, singularize, underscore, camelize, humanize}
+import support/inflector::{pluralize, singularize, underscore, camelize, humanize}
 
 # The modules `kurt generate authentication` gives a new model, ; the rest are named on the command line.
 pub DEFAULT_MODULES = ["password", "registration", "recovery", "remember_me", "validation"]

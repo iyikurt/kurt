@@ -13,7 +13,7 @@ import model/errors::{NotFound, Invalid}
 import mailers::{DeliveryError}
 import datasource::{database}
 import controllers/errors::{Unauthorized, Forbidden, TooManyRequests}
-import json_writer
+import support/json_writer
 
 LOG = StdoutLogger.new
 
@@ -83,7 +83,7 @@ pub def install_error_pages(router : Router, login_path : String = "/users/sign_
     env.response.status_code = 422
     if json_request?(env)
       env.response.content_type = "application/json"
-      ::Kurt::JsonWriter.generate({"errors" => err.errors.full_messages})
+      ::Kurt::Support::JsonWriter.generate({"errors" => err.errors.full_messages})
     else
       list = err.errors.full_messages.map { |m| "<li>" + escape(m) + "</li>" }.join
       page("Invalid", "<h1>" + escape(err.model) + " could not be saved</h1><ul>" + list + "</ul>")

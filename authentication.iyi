@@ -36,14 +36,14 @@ import std/digest::{SHA256}
 import std/crypto::{HMAC, Subtle}
 import std/password::{Bcrypt}
 import std/mutex::{Mutex}
-import environment::{env, production?}
+import support/environment::{env, production?}
 import model/errors::{Errors}
-import locale::{t, attribute_name}
+import support/locale::{t, attribute_name}
 import model/passwords::{bcrypt_cost, digest_password, verify_password, dummy_digest}
 
 # What `authentication` expands to names these.
 pub import model/errors
-pub import locale
+pub import support/locale
 pub import model/passwords
 pub import model/validations
 pub import model/writes
@@ -355,7 +355,7 @@ pub macro authentication(*modules, authentication_key = :email, password_length 
     # account form's.
     def reset_password(new_password : String, confirmation : String? = nil) : Bool | ::Db::Errors::DBError
       if new_password.empty?
-        errors.add("password", ::Kurt::Locale.t("errors.blank"))
+        errors.add("password", ::Kurt::Support::Locale.t("errors.blank"))
         return false
       end
       self.password = new_password

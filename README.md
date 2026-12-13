@@ -907,7 +907,7 @@ set_locale "tr"
   A message on `base` stands alone.
 - `kurt dev`, `test` and `build` read the files into the build: a release
   binary needs nothing beside it.
-- Every key and its English is in [locale.iyi](locale.iyi).
+- Every key and its English is in [support/locale.iyi](support/locale.iyi).
 
 Not yet: a language per request (from the browser or the user).
 
@@ -1393,8 +1393,8 @@ The model, fixture, authentication, jobs and storage tests pass on both SQLite a
 | `storage.iyi` | `has_one_attached`, `has_many_attached`, disk storage, `/files/...` |
 | `jobs.iyi` | `Job`, `perform_later`, the `kurt_jobs` queue, the worker loop |
 | `mailers.iyi`, `mail_views.iyi` | mailers, `deliveries`, SMTP; the program that finds a mail's views at compile time |
-| `json_writer.iyi` | the JSON that `json(data)` writes |
-| `locale.iyi` | `t`, `set_locale`, Kurt's English messages |
+| `support/json_writer.iyi` | the JSON that `json(data)` writes |
+| `support/locale.iyi` | `t`, `set_locale`, Kurt's English messages |
 | `cmd/kurt/locales.iyi` | reads `config/locales/*.yml` into the build |
 | `testing.iyi` | the `dispatch` an application's tests send requests with |
 | `cmd/kurt/exporter.iyi` | `kurt export`'s routes, output files and links |
@@ -1403,8 +1403,8 @@ The model, fixture, authentication, jobs and storage tests pass on both SQLite a
 | `release.iyi` | the release binary's `db:migrate` / `db:status` commands |
 | `fixtures.iyi` | reads `test/fixtures/*.yml` and loads them into the test database |
 | `datasource.iyi` | connection pool, placeholder dialect |
-| `environment.iyi` | `KURT_ENV`, `DATABASE_URL` |
-| `inflector.iyi` | plural/singular, `underscore`, `camelize` |
+| `support/environment.iyi` | `KURT_ENV`, `DATABASE_URL` |
+| `support/inflector.iyi` | plural/singular, `underscore`, `camelize` |
 | `cmd/kurt/generators.iyi` | the files `new` and `generate` write |
 | `cmd/kurt/autoload.iyi` | modules from the headerless application files |
 | `schema.iyi` | `db/schema.json`: reading tables, SQL → iyi type mapping |

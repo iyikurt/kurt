@@ -8,13 +8,17 @@
 IYI ?= iyi
 PG_URL ?= postgres://localhost/kurt_test
 
+# What bin/kurt is built from; a new folder has to be added here. `find` would
+# do it alone, but cmd.exe has another command by that name.
+SOURCES = $(wildcard *.iyi support/*.iyi cmd/kurt/*.iyi)
+
 ifeq ($(OS),Windows_NT)
 # make may run these under cmd.exe, which has no `mkdir -p` or `ln`, and
 # Windows has no libsqlite3-dev: script/windows.ps1 does both shells' part and
 # puts sqlite3.lib where iyi links from. iyi writes bin/kurt.exe.
 WINDOWS = powershell -NoProfile -ExecutionPolicy Bypass -File script/windows.ps1
 
-bin/kurt.exe: cmd/kurt.iyi $(wildcard *.iyi cmd/kurt/*.iyi)
+bin/kurt.exe: cmd/kurt.iyi $(SOURCES)
 	@$(WINDOWS) build "$(IYI)"
 	$(IYI) build cmd/kurt.iyi -o bin/kurt
 
@@ -23,7 +27,7 @@ install: bin/kurt.exe
 else
 PREFIX ?= $(HOME)/.local
 
-bin/kurt: cmd/kurt.iyi $(wildcard *.iyi cmd/kurt/*.iyi)
+bin/kurt: cmd/kurt.iyi $(SOURCES)
 	@mkdir -p bin
 	$(IYI) build cmd/kurt.iyi -o bin/kurt
 

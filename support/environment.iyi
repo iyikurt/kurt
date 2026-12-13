@@ -1,14 +1,20 @@
-# Where the application runs and which database it talks to. Nothing here
-# opens anything: `kurt/datasource` holds the pool, and the CLI opens its
-# own for `db:migrate`.
-module environment
+# Reads the settings that come from environment variables.
+#
+#   KURT_ENV=production          # development by default
+#   DATABASE_URL=postgres://...  # sqlite3:./db/<env>.sqlite3 by default
+#   SESSION_SECRET=...           # required in production
+#
+# Nothing here opens a connection: `kurt/datasource` holds the pool, and the
+# CLI opens its own for `db:migrate`.
+module support/environment
 
 import std/text
 
-# development, test or production; KURT_ENV picks it. Read once: a
-# signed-in check asks on every request.
+# The environment's name. It is read once, because a signed-in check asks for
+# it on every request.
 ENV_NAME = Program.env("KURT_ENV") || "development"
 
+# Returns "development", "test" or "production", as KURT_ENV says.
 pub def env : String
   ENV_NAME
 end
@@ -21,7 +27,7 @@ pub def development? : Bool
   env == "development"
 end
 
-# DATABASE_URL, or the convention `sqlite3:./db/<env>.sqlite3`.
+# Returns DATABASE_URL, or `sqlite3:./db/<env>.sqlite3` when it is not set.
 pub def database_url : String
   if url = Program.env("DATABASE_URL")
     return url unless url.empty?
@@ -29,7 +35,7 @@ pub def database_url : String
   "sqlite3:./db/" + env + ".sqlite3"
 end
 
-# *url* with the pool settings Kurt changes, unless it sets them itself.
+# Returns *url* with the pool settings Kurt changes, unless it sets them itself.
 # When every connection is busy, the db package sleeps `retry_delay`
 # (0.2 s) before it asks again, so under load a request waited 200 ms for
 # a connection that came free in microseconds. With 0 it asks at once.
@@ -67,7 +73,7 @@ pub def numbered_placeholders(sql : String) : String
   end
 end
 
-# The secret that encrypts the session cookie: SESSION_SECRET, or in
+# Returns the secret that encrypts the session cookie: SESSION_SECRET, or in
 # development and test the one `kurt new` wrote into config/application.iyi.
 # Production refuses to start without its own, 32 bytes or more: the
 # development one is in the repository, and anyone who has read it could
@@ -85,7 +91,7 @@ pub def session_secret(development_secret : String) : String
   secret.empty? ? development_secret : secret
 end
 
-# What is wrong with *secret* for production, or nil.
+# Returns what is wrong with *secret* for production, or nil.
 pub def session_secret_problem(secret : String) : String?
   return "SESSION_SECRET is not set; production needs its own (openssl rand -hex 32)" if secret.empty?
   return "SESSION_SECRET is " + secret.bytesize.to_s + " bytes; it needs 32 or more (openssl rand -hex 32)" if secret.bytesize < 32

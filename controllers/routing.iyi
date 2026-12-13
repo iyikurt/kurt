@@ -10,7 +10,7 @@ import controllers/filters::{dispatch}
 
 # What the routing macros expand to names these.
 pub import controllers/filters
-pub import inflector
+pub import support/inflector
 
 # The routing macros below are written inside a function that has a local
 # `router` (config/routes.iyi is compiled into one), and add to it.
@@ -73,7 +73,7 @@ pub macro resources(name, controller, only = nil, except = nil, param = nil, &bl
   {% if block %}
     # The parent's id parameter: `post_id` under /posts, `person_id` under
     # /people, singular as the inflector makes it.
-    router.namespace({% if param %}{{ base + "/:" + param.id.stringify }}{% else %}{{ base + "/:" }} + ::Kurt::Inflector.singularize({{ name.id.stringify }}) + "_id"{% end %}) do |router|
+    router.namespace({% if param %}{{ base + "/:" + param.id.stringify }}{% else %}{{ base + "/:" }} + ::Kurt::Support::Inflector.singularize({{ name.id.stringify }}) + "_id"{% end %}) do |router|
       {{ block.body }}
     end
   {% end %}

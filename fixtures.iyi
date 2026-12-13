@@ -30,7 +30,7 @@ import std/password::{Bcrypt}
 import db/db/core::{Database}
 import db/db/errors::{DBError}
 import db/db/value::{DBValue}
-import environment::{numbered_placeholders}
+import support/environment::{numbered_placeholders}
 import schema::{Table, Column, find}
 
 pub class Fixture

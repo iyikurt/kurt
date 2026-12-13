@@ -18,7 +18,7 @@ import std/text
 import std/dir::{Dir}
 import db/db/core::{Database, Transaction}
 import db/db/errors::{DBError}
-import environment::{postgres_url?, numbered_placeholders}
+import support/environment::{postgres_url?, numbered_placeholders}
 
 pub class Migration
   getter version : String

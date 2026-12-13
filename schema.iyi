@@ -20,7 +20,7 @@ import std/text
 import std/json::{JSON, Any}
 import db/db/core::{Database}
 import db/db/errors::{DBError}
-import environment::{postgres_url?}
+import support/environment::{postgres_url?}
 
 pub class Column
   getter name : String
