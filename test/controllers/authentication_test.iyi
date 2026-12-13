@@ -1,4 +1,4 @@
-module test/controllers/authentication_helpers_test
+module test/controllers/authentication_test
 
 import std/text
 import std/time::{Time}
@@ -14,7 +14,7 @@ import models/querying::*
 import models/validations::*
 import models/record::*
 import models/associations::*
-import authentication::*
+import models/authentication::*
 import controllers/errors::*
 import controllers/controller::*
 import controllers/filters::*

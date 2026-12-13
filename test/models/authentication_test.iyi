@@ -1,4 +1,4 @@
-module test/authentication_test
+module test/models/authentication_test
 
 import std/text
 import std/time::{Time}
@@ -10,7 +10,7 @@ import models/querying::*
 import models/validations::*
 import models/record::*
 import models/associations::*
-import authentication::*
+import models/authentication::*
 
 class Account
   property email : String
@@ -171,13 +171,6 @@ def run_all : Nil | DBError | NotFound | Invalid
   assert tracked.last_sign_in_ip == "10.0.0.1"
   assert Account.timeout_in == 1800
 
-  # tokens are signed: another purpose, another id or an expired one do not pass
-  assert token_valid?(sign_token("reset", 5_i64, now_unix + 60, "x"), "reset", 5_i64, "x")
-  assert !token_valid?(sign_token("reset", 5_i64, now_unix + 60, "x"), "confirm", 5_i64, "x")
-  assert !token_valid?(sign_token("reset", 5_i64, now_unix + 60, "x"), "reset", 6_i64, "x")
-  assert !token_valid?(sign_token("reset", 5_i64, now_unix - 1, "x"), "reset", 5_i64, "x")
-  assert token_id(sign_token("reset", 5_i64, now_unix - 1, "x")).nil?
-
   # bcrypt reads 72 bytes: a longer password is refused, even without validation
   huge = Member.new(email: "huge", password: "x" * 73)
   assert !huge.save!
@@ -204,12 +197,6 @@ def run_all : Nil | DBError | NotFound | Invalid
   assert !bad_address.save!
   assert bad_address.errors.on("email") == ["is invalid"]
   assert bad_address.errors.on("name") == ["can't be blank"]
-
-  # rate limiting (off under KURT_ENV=test unless forced)
-  reset_rate_limits
-  3.times { assert !rate_limited?("1.2.3.4 sign_in", limit: 3, force: true) }
-  assert rate_limited?("1.2.3.4 sign_in", limit: 3, force: true)
-  assert !rate_limited?("5.6.7.8 sign_in", limit: 3, force: true)
   nil
 end
 

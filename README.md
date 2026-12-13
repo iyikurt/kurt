@@ -1375,9 +1375,10 @@ The model, fixture, authentication, jobs and storage tests pass on both SQLite a
 | `models/querying.iyi` | `Query(T)`: where, joins, includes, pluck, calculations, group_by |
 | `models/writes.iyi` | the rows `save` and `destroy` write; `insert_all`, `upsert_all` |
 | `models/validations.iyi` | `validates`, `before_save` and the other callbacks |
-| `models/passwords.iyi` | bcrypt, for `authentication :password` |
 | `models/record.iyi` | `derive model` |
 | `models/associations.iyi` | `belongs_to`, `has_many` (through), `has_one` |
+| `models/authentication.iyi` | `authentication :...` in a model: sign-in, recovery, confirmation, lock, tracking |
+| `models/authentication/` | `passwords` (bcrypt), `credentials` (the rules), `tokens` (signed), `rate_limit` |
 | `controllers/errors.iyi` | `Unauthorized`, `Forbidden`, `TooManyRequests`, `Halt` |
 | `controllers/error_pages.iyi` | `install_error_pages`, `/up`, live reload |
 | `controllers/controller.iyi` | `Controller`: params, redirect_to, flash, session, json, link_to, path_to |
@@ -1388,7 +1389,6 @@ The model, fixture, authentication, jobs and storage tests pass on both SQLite a
 | `controllers/strong_parameters.iyi` | `params.require(...).permit(...)` |
 | `views/helpers.iyi` | view helpers |
 | `views/forms.iyi` | `form_with`'s form builder |
-| `authentication.iyi` | `authentication :...` in a model: passwords, signed tokens, lock, tracking; the sign-in rate limit |
 | `cmd/kurt/authentication_generators.iyi` | `kurt generate authentication`, and the controllers, views, mails and routes Kurt ships |
 | `storage.iyi` | `has_one_attached`, `has_many_attached`, disk storage, `/files/...` |
 | `jobs.iyi` | `Job`, `perform_later`, the `kurt_jobs` queue, the worker loop |

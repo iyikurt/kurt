@@ -1,0 +1,67 @@
+# Signs the tokens that mails and the "remember me" cookie carry.
+#
+#   token = sign_token("reset", user.id, now_unix + 3600, user.encrypted_password)
+#   token_id(token)                                                  # user.id
+#   token_valid?(token, "reset", user.id, user.encrypted_password)   # true
+#
+# A token is not kept in the database. It carries its record's id and when it
+# expires, signed with HMAC-SHA256 under SESSION_SECRET. The fingerprint is in
+# the signature and not in the token: when it changes, the token stops working.
+module models/authentication/tokens
+
+import std/text
+import std/time::{Time}
+import std/digest::{SHA256}
+import std/crypto::{HMAC, Subtle}
+import support/environment::{production?}
+
+# Returns the key tokens are signed with: SESSION_SECRET, which production has to
+# set (the application refuses to start without it), or a fixed one in
+# development and test.
+pub def token_secret : String
+  secret = Program.env("SESSION_SECRET") || ""
+  return secret unless secret.empty?
+  raise "kurt: SESSION_SECRET is not set; tokens cannot be signed in production" if production?
+  "kurt development and test token secret, not for production"
+end
+
+# Returns `<id>-<expires>-<signature>`, which is safe in a URL as it is.
+pub def sign_token(purpose : String, id : Int64, expires_at : Int64, fingerprint : String) : String
+  id.to_s + "-" + expires_at.to_s + "-" + signature(purpose, id, expires_at, fingerprint)
+end
+
+def signature(purpose : String, id : Int64, expires_at : Int64, fingerprint : String) : String
+  HMAC.hexdigest(SHA256, token_secret, "kurt-auth|" + purpose + "|" + id.to_s + "|" + expires_at.to_s + "|" + fingerprint)
+end
+
+# Returns the id a token names, or nil when it is malformed or expired. Whether
+# it is genuine is `token_valid?`'s to say, once the record is found.
+pub def token_id(token : String) : Int64?
+  parts = token.strip.split("-")
+  return nil unless parts.size == 3
+  id = parts[0].to_i64?
+  expires = parts[1].to_i64?
+  return nil if id.nil? || expires.nil?
+  return nil if expires < Time.utc.to_unix
+  id
+end
+
+# Whether a token was signed for this purpose, id and fingerprint, and has not
+# expired.
+pub def token_valid?(token : String, purpose : String, id : Int64, fingerprint : String) : Bool
+  parts = token.strip.split("-")
+  return false unless parts.size == 3
+  expires = parts[1].to_i64?
+  return false if expires.nil? || expires < Time.utc.to_unix || parts[0] != id.to_s
+  Subtle.constant_time_compare(parts[2], signature(purpose, id, expires, fingerprint))
+end
+
+# Returns the time in seconds, as a token's expiry is written.
+pub def now_unix : Int64
+  Time.utc.to_unix
+end
+
+# Returns *time* as part of a fingerprint, "" for nil.
+pub def time_fingerprint(time : Time?) : String
+  time ? time.to_unix.to_s : ""
+end

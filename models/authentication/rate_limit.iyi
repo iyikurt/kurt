@@ -1,0 +1,46 @@
+# Limits how often one client may try to sign in.
+#
+#   return TooManyRequests.new if rate_limited?(address + " sign_in")
+#
+# It counts attempts per client and action, in fixed windows. That keeps one
+# address from trying passwords across many accounts, which :lock (per account)
+# does not. The counts are in this process's memory, and off in test.
+module models/authentication/rate_limit
+
+import std/text
+import std/time::{Time}
+import std/mutex::{Mutex}
+import support/environment::{env}
+
+# Each key's window: when it started and the requests in it.
+WINDOWS = Mutex.new { {} of String => Tuple(Int64, Int32) }
+
+# Whether *key* (an address and an action) has made more than *limit*
+# requests in the current window of *period* seconds. This request counts.
+# *force* counts in test too.
+pub def rate_limited?(key : String, limit : Int32 = 10, period : Int32 = 60, force : Bool = false) : Bool
+  return false if env == "test" && !force
+  now = Time.utc.to_unix
+  WINDOWS.update do |table|
+    # Old windows go, so the table holds only the last period's clients.
+    table.reject_in_place { |_, window| now - window[0] >= period } if table.size > 10000
+    window = table[key]?
+    if window.nil? || now - window[0] >= period
+      table[key] = {now, 1}
+    else
+      table[key] = {window[0], window[1] + 1}
+    end
+    table
+  end
+  count = WINDOWS.get do |table|
+    found = table[key]?
+    found ? found[1] : 0
+  end
+  count.is_a?(Int32) ? count > limit : false
+end
+
+# Forgets every window, for tests of the limit.
+pub def reset_rate_limits : Nil
+  WINDOWS.update { |table| table.clear; table }
+  nil
+end

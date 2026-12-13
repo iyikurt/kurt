@@ -1,0 +1,11 @@
+module test/models/authentication/tokens_test
+
+import std/text
+import models/authentication/tokens::*
+
+# tokens are signed: another purpose, another id or an expired one do not pass
+assert token_valid?(sign_token("reset", 5_i64, now_unix + 60, "x"), "reset", 5_i64, "x")
+assert !token_valid?(sign_token("reset", 5_i64, now_unix + 60, "x"), "confirm", 5_i64, "x")
+assert !token_valid?(sign_token("reset", 5_i64, now_unix + 60, "x"), "reset", 6_i64, "x")
+assert !token_valid?(sign_token("reset", 5_i64, now_unix - 1, "x"), "reset", 5_i64, "x")
+assert token_id(sign_token("reset", 5_i64, now_unix - 1, "x")).nil?
