@@ -44,12 +44,12 @@ import db/db/value::{DBValue}
 import web/iyi_web/multipart::{FileUpload}
 import web/iyi_web/router::{Router}
 import databases/datasource::{database, placeholders, postgres?}
-import model/errors::{Errors}
+import models/errors::{Errors}
 import support/locale::{t}
-import model/transactions::{Transaction, session_for}
+import models/transactions::{Transaction, session_for}
 
 pub import web/iyi_web/multipart
-pub import model/errors
+pub import models/errors
 
 # Where files are kept: KURT_STORAGE, or `storage` beside the application.
 pub def storage_root : String
@@ -335,7 +335,7 @@ pub macro __kurt_attached(name, proxy, content_types, max_size)
     nil
   end
 
-  def __kurt_check_{{ field }}(errors : ::Kurt::Model::Errors::Errors) : Nil
+  def __kurt_check_{{ field }}(errors : ::Kurt::Models::Errors::Errors) : Nil
     if pending = @__kurt_pending_{{ field }}
       pending.each do |upload|
         ::Kurt::Storage.check_upload(errors, {{ field.stringify }}, upload, {{ content_types }}{% if content_types %} of String{% end %}, {{ max_size ? (max_size.stringify + "_i64").id : nil }})

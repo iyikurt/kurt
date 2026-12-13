@@ -4,12 +4,12 @@ import std/text
 import std/time::{Time}
 import db/db/errors::{DBError}
 import databases/datasource::{database, postgres?}
-import model/errors::*
-import model/transactions::*
-import model/querying::*
-import model/validations::*
-import model/record::*
-import model/associations::*
+import models/errors::*
+import models/transactions::*
+import models/querying::*
+import models/validations::*
+import models/record::*
+import models/associations::*
 import jobs::*
 import cmd/kurt/generators::{jobs_table_sql}
 

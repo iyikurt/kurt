@@ -1,15 +1,15 @@
-module test/model/edge_cases_test
+module test/models/edge_cases_test
 
 import std/text
 import std/time::{Time}
 import db/db/errors::{DBError}
 import databases/datasource::{database, postgres?}
-import model/errors::*
-import model/transactions::*
-import model/querying::*
-import model/validations::*
-import model/record::*
-import model/associations::*
+import models/errors::*
+import models/transactions::*
+import models/querying::*
+import models/validations::*
+import models/record::*
+import models/associations::*
 
 # A column named after an iyi keyword, and a has_many whose foreign key may
 # be NULL: a track may belong to no album.

@@ -4,11 +4,11 @@ module controllers/errors
 
 import db/db/errors::{DBError}
 import web/iyi_web/status::{HttpError}
-import model/errors::{NotFound}
+import models/errors::{NotFound}
 
 # Halt names these.
 pub import db/db/errors
-pub import model/errors
+pub import models/errors
 
 # The visitor must sign in first. A page sends them to the sign-in page
 # (*location*, or the one `install_error_pages` names); a JSON request gets

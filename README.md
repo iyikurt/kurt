@@ -1369,15 +1369,15 @@ The model, fixture, authentication, jobs and storage tests pass on both SQLite a
 
 | File | |
 |---|---|
-| `model/errors.iyi` | `NotFound`, `Invalid`, `Errors`, `CastError`, `@[Table]` |
-| `model/transactions.iyi` | `Transaction`, `transaction`, `session_for` |
-| `model/casting.iyi` | database and form values as field types |
-| `model/querying.iyi` | `Query(T)`: where, joins, includes, pluck, calculations, group_by |
-| `model/writes.iyi` | the rows `save` and `destroy` write; `insert_all`, `upsert_all` |
-| `model/validations.iyi` | `validates`, `before_save` and the other callbacks |
-| `model/passwords.iyi` | bcrypt, for `authentication :password` |
-| `model/record.iyi` | `derive model` |
-| `model/associations.iyi` | `belongs_to`, `has_many` (through), `has_one` |
+| `models/errors.iyi` | `NotFound`, `Invalid`, `Errors`, `CastError`, `@[Table]` |
+| `models/transactions.iyi` | `Transaction`, `transaction`, `session_for` |
+| `models/casting.iyi` | database and form values as field types |
+| `models/querying.iyi` | `Query(T)`: where, joins, includes, pluck, calculations, group_by |
+| `models/writes.iyi` | the rows `save` and `destroy` write; `insert_all`, `upsert_all` |
+| `models/validations.iyi` | `validates`, `before_save` and the other callbacks |
+| `models/passwords.iyi` | bcrypt, for `authentication :password` |
+| `models/record.iyi` | `derive model` |
+| `models/associations.iyi` | `belongs_to`, `has_many` (through), `has_one` |
 | `controllers/errors.iyi` | `Unauthorized`, `Forbidden`, `TooManyRequests`, `Halt` |
 | `controllers/error_pages.iyi` | `install_error_pages`, `/up`, live reload |
 | `controllers/controller.iyi` | `Controller`: params, redirect_to, flash, session, json, link_to, path_to |

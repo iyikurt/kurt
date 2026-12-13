@@ -1,7 +1,12 @@
-# Associations, written in the class body above `derive model`:
-# `belongs_to`, `has_many` (with `through:`), `has_one`, and the links
-# `joins`, `includes` and `dependent:` follow.
-module model/associations
+# Links models to each other: `belongs_to`, `has_many` and `has_one`.
+#
+#   belongs_to user : User
+#   has_many comments : Comment, dependent: :destroy
+#   has_many tags : Tag, through: :taggings
+#
+# They go in the class body, above `derive model`. `joins` and `includes`
+# follow the links they make.
+module models/associations
 
 import std/text
 
@@ -9,9 +14,9 @@ import std/text
 pub import db/db/errors
 pub import db/db/serializable
 pub import db/db/value
-pub import model/errors
-pub import model/transactions
-pub import model/querying
+pub import models/errors
+pub import models/transactions
+pub import models/querying
 
 # `belongs_to user : User` writes `user`, the linked record by the `user_id`
 # column, and `user?`, nil when the link is empty or dangling.
@@ -24,9 +29,9 @@ pub macro belongs_to(decl, foreign_key = nil)
   @[::Db::Serializable::DBField(ignore: true)]
   @__kurt_{{ decl.var }} : {{ decl.type }}? = nil
 
-  def {{ decl.var }} : {{ decl.type }} | ::Kurt::Model::Errors::NotFound | ::Db::Errors::DBError
+  def {{ decl.var }} : {{ decl.type }} | ::Kurt::Models::Errors::NotFound | ::Db::Errors::DBError
     if @__kurt_{{ decl.var }}_loaded
-      return @__kurt_{{ decl.var }} || ::Kurt::Model::Errors::NotFound.new({{ decl.type.stringify }})
+      return @__kurt_{{ decl.var }} || ::Kurt::Models::Errors::NotFound.new({{ decl.type.stringify }})
     end
     {{ decl.type }}.find({{ key }})
   end
@@ -41,11 +46,11 @@ pub macro belongs_to(decl, foreign_key = nil)
     @__kurt_{{ decl.var }}_loaded = true
   end
 
-  ::Kurt::Model::Associations.__kurt_join_link({{ decl.var.stringify }}, {{ @type.class.methods.any? { |m| m.name == "__kurt_join_sql" } }}) do |kind|
+  ::Kurt::Models::Associations.__kurt_join_link({{ decl.var.stringify }}, {{ @type.class.methods.any? { |m| m.name == "__kurt_join_sql" } }}) do |kind|
     kind + " JOIN " + {{ decl.type }}.table_name + " ON " + {{ decl.type }}.table_name + ".id = " + table_name + "." + {{ key.stringify }}
   end
 
-  ::Kurt::Model::Associations.__kurt_preload_link({{ decl.var.stringify }}, {{ @type.methods.any? { |m| m.name == "__kurt_preload_into" } }}) do |records, on|
+  ::Kurt::Models::Associations.__kurt_preload_link({{ decl.var.stringify }}, {{ @type.methods.any? { |m| m.name == "__kurt_preload_into" } }}) do |records, on|
     ids = [] of ::Db::Value::DBValue
     seen = {} of Int64 => Bool
     records.each do |record|
@@ -84,7 +89,7 @@ end
 # calls: its name, and the block that loads it for the records. Instance
 # methods, so the chain can see the links before it (previous_def).
 pub macro __kurt_preload_link(name, chained, &block)
-  def __kurt_preload_into(__kurt_records : Array(self), name : String, __kurt_on : ::Kurt::Model::Transactions::Transaction?) : ::Db::Errors::DBError?
+  def __kurt_preload_into(__kurt_records : Array(self), name : String, __kurt_on : ::Kurt::Models::Transactions::Transaction?) : ::Db::Errors::DBError?
     unless name == {{ name }}
       {% if chained %}
         return previous_def
@@ -137,7 +142,7 @@ pub macro has_many(decl, foreign_key = nil, dependent = nil, through = nil, sour
     {% back = middle_one + "_id" %}
 
     # {{ decl.var }} through {{ middle.id }}.
-    def {{ decl.var }} : ::Kurt::Model::Querying::Query({{ decl.type }})
+    def {{ decl.var }} : ::Kurt::Models::Querying::Query({{ decl.type }})
       {{ decl.type }}.query.joins(self.class.__kurt_through_{{ decl.var }}("INNER", false)).where({{ middle + "." + key }}, @id)
     end
 
@@ -156,14 +161,14 @@ pub macro has_many(decl, foreign_key = nil, dependent = nil, through = nil, sour
       end
     end
 
-    ::Kurt::Model::Associations.__kurt_join_link({{ decl.var.stringify }}, {{ @type.class.methods.any? { |m| m.name == "__kurt_join_sql" } }}) do |kind|
+    ::Kurt::Models::Associations.__kurt_join_link({{ decl.var.stringify }}, {{ @type.class.methods.any? { |m| m.name == "__kurt_join_sql" } }}) do |kind|
       __kurt_through_{{ decl.var }}(kind, true)
     end
   {% else %}
   @[::Db::Serializable::DBField(ignore: true)]
   @__kurt_{{ decl.var }} : Array({{ decl.type }})? = nil
 
-  def {{ decl.var }} : ::Kurt::Model::Querying::Query({{ decl.type }})
+  def {{ decl.var }} : ::Kurt::Models::Querying::Query({{ decl.type }})
     found = {{ decl.type }}.query.where({{ key }}, @id)
     if loaded = @__kurt_{{ decl.var }}
       found.__kurt_preload_rows(loaded)
@@ -175,11 +180,11 @@ pub macro has_many(decl, foreign_key = nil, dependent = nil, through = nil, sour
     @__kurt_{{ decl.var }} = rows
   end
 
-  ::Kurt::Model::Associations.__kurt_join_link({{ decl.var.stringify }}, {{ @type.class.methods.any? { |m| m.name == "__kurt_join_sql" } }}) do |kind|
+  ::Kurt::Models::Associations.__kurt_join_link({{ decl.var.stringify }}, {{ @type.class.methods.any? { |m| m.name == "__kurt_join_sql" } }}) do |kind|
     kind + " JOIN " + {{ decl.type }}.table_name + " ON " + {{ decl.type }}.table_name + "." + {{ key }} + " = " + table_name + ".id"
   end
 
-  ::Kurt::Model::Associations.__kurt_preload_link({{ decl.var.stringify }}, {{ @type.methods.any? { |m| m.name == "__kurt_preload_into" } }}) do |records, on|
+  ::Kurt::Models::Associations.__kurt_preload_link({{ decl.var.stringify }}, {{ @type.methods.any? { |m| m.name == "__kurt_preload_into" } }}) do |records, on|
     ids = records.map { |record| record.id.as(::Db::Value::DBValue) }
     children = ids.empty? ? [] of {{ decl.type }} : {{ decl.type }}.query.on(on).where_in({{ key }}, ids).all!
     grouped = {} of Int64 => Array({{ decl.type }})
@@ -192,7 +197,7 @@ pub macro has_many(decl, foreign_key = nil, dependent = nil, through = nil, sour
     records.each { |record| record.__kurt_set_{{ decl.var }}(grouped[record.id]? || [] of {{ decl.type }}) }
   end
   {% if dependent %}
-    ::Kurt::Model::Associations.__kurt_dependent({{ decl.type }}, {{ key }}, {{ dependent }}, {{ @type.methods.any? { |m| m.name == "__kurt_dependents" } }})
+    ::Kurt::Models::Associations.__kurt_dependent({{ decl.type }}, {{ key }}, {{ dependent }}, {{ @type.methods.any? { |m| m.name == "__kurt_dependents" } }})
   {% end %}
   {% end %}
 end
@@ -202,7 +207,7 @@ pub macro __kurt_dependent(type, key, dependent, chained = false)
   {% unless dependent == :destroy || dependent == :delete_all %}
     {% raise "dependent: is :destroy or :delete_all, not " + dependent.stringify %}
   {% end %}
-  def __kurt_dependents(on : ::Kurt::Model::Transactions::Transaction?) : ::Db::Errors::DBError?
+  def __kurt_dependents(on : ::Kurt::Models::Transactions::Transaction?) : ::Db::Errors::DBError?
     {% if chained %}
       if failure = previous_def
         return failure
@@ -230,9 +235,9 @@ pub macro has_one(decl, foreign_key = nil, dependent = nil)
   @[::Db::Serializable::DBField(ignore: true)]
   @__kurt_{{ decl.var }} : {{ decl.type }}? = nil
 
-  def {{ decl.var }} : {{ decl.type }} | ::Kurt::Model::Errors::NotFound | ::Db::Errors::DBError
+  def {{ decl.var }} : {{ decl.type }} | ::Kurt::Models::Errors::NotFound | ::Db::Errors::DBError
     if @__kurt_{{ decl.var }}_loaded
-      return @__kurt_{{ decl.var }} || ::Kurt::Model::Errors::NotFound.new({{ decl.type.stringify }})
+      return @__kurt_{{ decl.var }} || ::Kurt::Models::Errors::NotFound.new({{ decl.type.stringify }})
     end
     {{ decl.type }}.query.where({{ key }}, @id).first
   end
@@ -247,11 +252,11 @@ pub macro has_one(decl, foreign_key = nil, dependent = nil)
     @__kurt_{{ decl.var }}_loaded = true
   end
 
-  ::Kurt::Model::Associations.__kurt_join_link({{ decl.var.stringify }}, {{ @type.class.methods.any? { |m| m.name == "__kurt_join_sql" } }}) do |kind|
+  ::Kurt::Models::Associations.__kurt_join_link({{ decl.var.stringify }}, {{ @type.class.methods.any? { |m| m.name == "__kurt_join_sql" } }}) do |kind|
     kind + " JOIN " + {{ decl.type }}.table_name + " ON " + {{ decl.type }}.table_name + "." + {{ key }} + " = " + table_name + ".id"
   end
 
-  ::Kurt::Model::Associations.__kurt_preload_link({{ decl.var.stringify }}, {{ @type.methods.any? { |m| m.name == "__kurt_preload_into" } }}) do |records, on|
+  ::Kurt::Models::Associations.__kurt_preload_link({{ decl.var.stringify }}, {{ @type.methods.any? { |m| m.name == "__kurt_preload_into" } }}) do |records, on|
     ids = records.map { |record| record.id.as(::Db::Value::DBValue) }
     children = ids.empty? ? [] of {{ decl.type }} : {{ decl.type }}.query.on(on).where_in({{ key }}, ids).order("id").all!
     by_owner = {} of Int64 => {{ decl.type }}
@@ -263,6 +268,6 @@ pub macro has_one(decl, foreign_key = nil, dependent = nil)
     records.each { |record| record.__kurt_set_{{ decl.var }}(by_owner[record.id]?) }
   end
   {% if dependent %}
-    ::Kurt::Model::Associations.__kurt_dependent({{ decl.type }}, {{ key }}, {{ dependent }}, {{ @type.methods.any? { |m| m.name == "__kurt_dependents" } }})
+    ::Kurt::Models::Associations.__kurt_dependent({{ decl.type }}, {{ key }}, {{ dependent }}, {{ @type.methods.any? { |m| m.name == "__kurt_dependents" } }})
   {% end %}
 end

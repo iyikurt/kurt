@@ -36,12 +36,12 @@ import db/db/errors::{DBError}
 import db/db/value::{DBValue}
 import databases/datasource::{database, placeholders, postgres?}
 import support/environment::{env}
-import model/errors::{NotFound}
-import model/transactions::{Transaction, session_for}
+import models/errors::{NotFound}
+import models/transactions::{Transaction, session_for}
 import support/json_writer
 
 pub import std/json
-pub import model/transactions
+pub import models/transactions
 
 # An argument that could not be read back: the job fails with it.
 pub class DecodeError
@@ -389,7 +389,7 @@ pub class Job
       \{% if perform %}
         # Enqueues the job; its id. `wait:` delays it by seconds, `queue:`
         # names another queue, `on:` enqueues in a transaction.
-        def self.perform_later(\{% for a in perform.args %}\{{ a }}, \{% end %}*, wait : Int32 = 0, queue : String? = nil, on : ::Kurt::Model::Transactions::Transaction? = nil) : Int64 | ::Db::Errors::DBError
+        def self.perform_later(\{% for a in perform.args %}\{{ a }}, \{% end %}*, wait : Int32 = 0, queue : String? = nil, on : ::Kurt::Models::Transactions::Transaction? = nil) : Int64 | ::Db::Errors::DBError
           arguments = "[" + ([\{% for a in perform.args %}::Kurt::Jobs.encode(\{{ a.name }}), \{% end %}] of String).join(",") + "]"
           ::Kurt::Jobs.enqueue(\{{ @type.name.split("::").last }}, arguments, queue || queue_name, wait, on)
         end

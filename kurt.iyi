@@ -2,18 +2,18 @@
 #
 # An application imports the modules it uses:
 #
-#   import kurt/model/record::*            derive model
-#   import kurt/model/associations::*      belongs_to, has_many, has_one
-#   import kurt/model/validations::*       validates, before_save, ...
-#   import kurt/model/errors::*            NotFound, Invalid, Errors
-#   import kurt/controllers/controller::*  Controller
-#   import kurt/controllers/filters::*     before_action, skip_before_action
-#   import kurt/controllers/rendering::*   render, form_with
-#   import kurt/controllers/routing::*     resources, root, get, post, ...
-#   import kurt/controllers/errors::*      Unauthorized, Forbidden, Halt
+#   import kurt/models/record::*            derive model
+#   import kurt/models/associations::*      belongs_to, has_many, has_one
+#   import kurt/models/validations::*       validates, before_save, ...
+#   import kurt/models/errors::*            NotFound, Invalid, Errors
+#   import kurt/controllers/controller::*   Controller
+#   import kurt/controllers/filters::*      before_action, skip_before_action
+#   import kurt/controllers/rendering::*    render, form_with
+#   import kurt/controllers/routing::*      resources, root, get, post, ...
+#   import kurt/controllers/errors::*       Unauthorized, Forbidden, Halt
 #   import kurt/controllers/error_pages::{install_error_pages}
 #   import kurt/databases/datasource::{database}
-#   import kurt/databases/migrator::*      what `kurt db:migrate` runs
+#   import kurt/databases/migrator::*       what `kurt db:migrate` runs
 #
 # `kurt new` writes an application that does this already; see README.md.
 module kurt

@@ -1,14 +1,18 @@
-# Values between the database, a form and a field: what a column was read
-# as, what a form's text means for a field's type, a field's zero value.
-module model/casting
+# Converts values between the database, a form and a model's field.
+#
+#   value_as(1, Int64)        # 1_i64, from what the database answered
+#   cast("12", Int32)         # 12, from a form's text
+#   cast("abc", Int32)        # CastError: "is not a number"
+#   zero_value(String)        # "", for a field `new` was not given
+module models/casting
 
 import std/text
 import std/time::{Time}
 import db/db/value::{DBValue}
-import model/errors::{CastError}
+import models/errors::{CastError}
 import support/locale::{t}
 
-# A number a calculation answered, as a Float64 (0.0 for NULL).
+# Returns a number a calculation answered as a Float64, 0.0 for NULL.
 pub def number(value : DBValue) : Float64
   case value
   when Float64 then value
@@ -20,8 +24,8 @@ pub def number(value : DBValue) : Float64
   end
 end
 
-# A value read from the database as *type*: the drivers answer an INTEGER
-# as Int64 or Int32, a REAL as Float64, a SQLite date as text.
+# Returns a value read from the database as *type*. The drivers answer an
+# INTEGER as Int64 or Int32, a REAL as Float64, a SQLite date as text.
 pub def value_as(value : DBValue, type : String.class) : String | CastError
   value.is_a?(String) ? value : CastError.new("not text")
 end
@@ -66,7 +70,7 @@ pub def value_as(value : DBValue, type : Time.class) : Time | CastError
   end
 end
 
-# A form's text as a field's type, for `assign`.
+# Returns a form's text as a field's type, for `assign`.
 pub def cast(raw : String, type : String.class) : String | CastError
   raw
 end
@@ -115,7 +119,7 @@ pub def cast(raw : String, type : Time.class) : Time | CastError
   CastError.new(t("errors.not_a_date"))
 end
 
-# A value given to `new` as the field's type: an Int32 widens to Int64.
+# Returns a value given to `new` as the field's type: an Int32 widens to Int64.
 pub def coerce(value : Int32, type : Int64.class) : Int64
   value.to_i64
 end
@@ -124,7 +128,7 @@ pub def coerce(value : Int64, type : Int64.class) : Int64
   value
 end
 
-# A field's value when `new` was not given one.
+# Returns a field's value when `new` was not given one.
 pub def zero_value(type : String.class) : String
   ""
 end
@@ -149,6 +153,7 @@ pub def zero_value(type : Time.class) : Time
   Time.utc
 end
 
+# Returns the time `created_at` and `updated_at` are stamped with.
 pub def now : Time
   Time.utc
 end

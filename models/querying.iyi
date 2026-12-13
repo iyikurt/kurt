@@ -1,6 +1,9 @@
-# The query builder `derive model` hands out: `Post.where(...)`, joins,
-# includes, calculations, group_by.
-module model/querying
+# Builds queries: `Post.where(...)`, joins, includes, calculations, group_by.
+#
+#   Post.where(published: true).order_desc(:id).limit(10).all!
+#
+# `derive model` gives every model the class methods that start one.
+module models/querying
 
 import std/text
 import std/time::{Time}
@@ -8,9 +11,9 @@ import db/db/core::{Database}
 import db/db/errors::{DBError}
 import db/db/value::{DBValue}
 import databases/datasource::{database, placeholders, postgres?}
-import model/errors::{NotFound, CastError}
-import model/transactions::{Transaction, session_for}
-import model/casting::{number, value_as}
+import models/errors::{NotFound, CastError}
+import models/transactions::{Transaction, session_for}
+import models/casting::{number, value_as}
 
 # The mark a plain column name carries in a query's clauses until the SQL
 # is written: there it becomes the table's name and a dot when the query
@@ -527,7 +530,7 @@ pub class Query(T)
   def pluck(column : Symbol | String, type : K.class) : Array(K) | DBError forall K
     list = [] of K
     pluck(column)!.each do |value|
-      converted = ::Kurt::Model::Casting.value_as(value, K)
+      converted = ::Kurt::Models::Casting.value_as(value, K)
       return DBError.new("pluck: " + column.to_s + " is not a " + K.to_s + ": " + value.inspect) if converted.is_a?(CastError)
       list << converted
     end
@@ -556,18 +559,18 @@ pub class Query(T)
   # `sum(:quantity, Int64)` for a whole number.
   def sum(column : Symbol | String) : Float64 | DBError
     value = scalar(values_sql("CAST(COALESCE(SUM(" + column_sql(column) + "), 0) AS " + float_type + ")"))!
-    ::Kurt::Model::Casting.number(value)
+    ::Kurt::Models::Casting.number(value)
   end
 
   def sum(column : Symbol | String, type : Int64.class) : Int64 | DBError
     value = scalar(values_sql("CAST(COALESCE(SUM(" + column_sql(column) + "), 0) AS " + (postgres? ? "BIGINT" : "INTEGER") + ")"))!
-    ::Kurt::Model::Casting.number(value).to_i64
+    ::Kurt::Models::Casting.number(value).to_i64
   end
 
   # The mean, nil when no row matches.
   def average(column : Symbol | String) : Float64 | Nil | DBError
     value = scalar(values_sql("CAST(AVG(" + column_sql(column) + ") AS " + float_type + ")"))!
-    value.nil? ? nil : ::Kurt::Model::Casting.number(value)
+    value.nil? ? nil : ::Kurt::Models::Casting.number(value)
   end
 
   # The smallest value, nil when no row matches: `minimum(:price, Float64)`,
@@ -590,7 +593,7 @@ pub class Query(T)
 
   def typed(value : DBValue, type : K.class, what : String) : K | Nil | DBError forall K
     return nil if value.nil?
-    converted = ::Kurt::Model::Casting.value_as(value, K)
+    converted = ::Kurt::Models::Casting.value_as(value, K)
     return DBError.new(what + ": not a " + K.to_s + ": " + value.inspect) if converted.is_a?(CastError)
     converted
   end
@@ -605,21 +608,21 @@ pub class Query(T)
   # `{1 => 3, 2 => 1}`, keyed by the group's value.
   def counts : Hash(DBValue, Int64) | DBError
     out = {} of DBValue => Int64
-    grouped("COUNT(*)")!.each { |pair| out[pair[0]] = ::Kurt::Model::Casting.number(pair[1]).to_i64 }
+    grouped("COUNT(*)")!.each { |pair| out[pair[0]] = ::Kurt::Models::Casting.number(pair[1]).to_i64 }
     out
   end
 
   # The sum of *column* in each group.
   def sums(column : Symbol | String) : Hash(DBValue, Float64) | DBError
     out = {} of DBValue => Float64
-    grouped("CAST(COALESCE(SUM(" + column_sql(column) + "), 0) AS " + float_type + ")")!.each { |pair| out[pair[0]] = ::Kurt::Model::Casting.number(pair[1]) }
+    grouped("CAST(COALESCE(SUM(" + column_sql(column) + "), 0) AS " + float_type + ")")!.each { |pair| out[pair[0]] = ::Kurt::Models::Casting.number(pair[1]) }
     out
   end
 
   # The mean of *column* in each group.
   def averages(column : Symbol | String) : Hash(DBValue, Float64) | DBError
     out = {} of DBValue => Float64
-    grouped("CAST(AVG(" + column_sql(column) + ") AS " + float_type + ")")!.each { |pair| out[pair[0]] = ::Kurt::Model::Casting.number(pair[1]) }
+    grouped("CAST(AVG(" + column_sql(column) + ") AS " + float_type + ")")!.each { |pair| out[pair[0]] = ::Kurt::Models::Casting.number(pair[1]) }
     out
   end
 

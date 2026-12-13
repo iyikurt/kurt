@@ -1,22 +1,25 @@
-# The writes `derive model` calls: they run in the model's own module, so
-# every database write goes through here. And bulk writes, many rows in one
-# statement, without models, validations or callbacks.
-module model/writes
+# Writes rows: what `save`, `destroy`, `insert_all` and `upsert_all` send.
+#
+# `derive model` calls these from the application's module, so every database
+# write goes through here. The bulk ones write many rows in one statement,
+# without validations or callbacks.
+module models/writes
 
 import std/text
 import std/time::{Time}
 import db/db/errors::{DBError}
 import db/db/value::{DBValue}
 import databases/datasource::{placeholders}
-import model/transactions::{Transaction, session_for}
+import models/transactions::{Transaction, session_for}
 
-# INSERT ... RETURNING id: the new row's id.
+# Inserts a row and returns its id.
 pub def insert_row(table : String, names : Array(String), values : Array(DBValue), on : Transaction? = nil) : Int64 | DBError
   marks = names.map { |_| "?" }
   sql = placeholders("INSERT INTO " + table + " (" + names.join(", ") + ") VALUES (" + marks.join(", ") + ") RETURNING id")
   session_for(on).query_one(sql, args: values, as: Int64)
 end
 
+# Updates the named columns of a row and returns how many rows changed.
 pub def update_row(table : String, names : Array(String), values : Array(DBValue), id : Int64, on : Transaction? = nil) : Int64 | DBError
   sets = names.map { |name| name + " = ?" }
   args = values.dup
@@ -24,12 +27,15 @@ pub def update_row(table : String, names : Array(String), values : Array(DBValue
   write_rows("UPDATE " + table + " SET " + sets.join(", ") + " WHERE id = ?", args, on)
 end
 
+# Deletes a row and returns how many were there.
 pub def delete_row(table : String, id : Int64, on : Transaction? = nil) : Int64 | DBError
   args = [] of DBValue
   args << id
   write_rows("DELETE FROM " + table + " WHERE id = ?", args, on)
 end
 
+# Adds *by* to a column in the database itself, so two requests at once both
+# count.
 pub def increment_column(table : String, column : String, by : Int64, id : Int64, on : Transaction? = nil) : Int64 | DBError
   args = [] of DBValue
   args << by
@@ -81,12 +87,16 @@ def bulk_write(table : String, names : Array(String), values : Array(DBValue), c
   session_for(on).query_all(placeholders(sql), args: values, as: Int64)
 end
 
+# Inserts *rows* and returns their ids. *skip_duplicates* leaves out a row that
+# breaks a unique index, instead of failing.
 pub def insert_all(table : String, columns : Array(String), rows : Array(R), skip_duplicates : Bool, on : Transaction?) : Array(Int64) | DBError forall R
   return [] of Int64 if rows.empty?
   names, values = bulk_rows(rows, columns)!
   bulk_write(table, names, values, skip_duplicates ? " ON CONFLICT DO NOTHING" : "", on)
 end
 
+# Inserts *rows*, or updates the ones whose *unique_by* columns are there
+# already, and returns their ids.
 pub def upsert_all(table : String, columns : Array(String), rows : Array(R), unique_by : Array(String), on : Transaction?) : Array(Int64) | DBError forall R
   return [] of Int64 if rows.empty?
   names, values = bulk_rows(rows, columns)!

@@ -50,8 +50,8 @@ end
 # those expand to reaches the rest (casting, writes, passwords) through
 # their `pub import`s.
 pub def model_imports : Array(String)
-  ["import kurt/model/errors::*", "import kurt/model/transactions::*", "import kurt/model/querying::*",
-   "import kurt/model/validations::*", "import kurt/model/record::*", "import kurt/model/associations::*"]
+  ["import kurt/models/errors::*", "import kurt/models/transactions::*", "import kurt/models/querying::*",
+   "import kurt/models/validations::*", "import kurt/models/record::*", "import kurt/models/associations::*"]
 end
 
 pub def models_imports : Array(String)
@@ -574,7 +574,7 @@ end
 # table; a set with no model (a join table) gets no function.
 pub def fixtures_module(sets : Array(FixtureSet), models : Array(Tuple(String, String)), dir : String = "test/fixtures", schema_path : String = "db/schema.json") : String
   out = "# Written by kurt from test/fixtures; edit those, not this.\nmodule app/fixtures\n\n"
-  out += "import std/file\nimport kurt/model/errors\nimport app/models::*\n"
+  out += "import std/file\nimport kurt/models/errors\nimport app/models::*\n"
   out += "import db/db/errors::{DBError}\nimport kurt/databases/datasource::{database, postgres?}\n"
   out += "import kurt/databases/schema::{Table, parse}\nimport kurt/testing/fixtures::{reload_fixtures}\n\n"
   unless sets.empty?
@@ -595,7 +595,7 @@ pub def fixtures_module(sets : Array(FixtureSet), models : Array(Tuple(String, S
     out += "       end\n"
     out += "  case found = " + name + ".find(id)\n"
     out += "  in " + name + " then found\n"
-    out += "  in ::Kurt::Model::Errors::NotFound, ::Db::Errors::DBError then raise " + set.table + "_fixture_gone(label, found.message)\n"
+    out += "  in ::Kurt::Models::Errors::NotFound, ::Db::Errors::DBError then raise " + set.table + "_fixture_gone(label, found.message)\n"
     out += "  end\nend\n\n"
     out += "def " + set.table + "_fixture_gone(label : Symbol, why : String) : String\n"
     out += "  \"" + set.table + "(\" + label.inspect + \"): \" + why + \" (a test deleted it?)\"\nend\n\n"

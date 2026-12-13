@@ -9,7 +9,7 @@ import db/db/errors::{DBError}
 import web/iyi_web/context::{Context}
 import web/iyi_web/router::{Router}
 import web/iyi_web/log::{StdoutLogger}
-import model/errors::{NotFound, Invalid}
+import models/errors::{NotFound, Invalid}
 import mailers::{DeliveryError}
 import databases/datasource::{database}
 import controllers/errors::{Unauthorized, Forbidden, TooManyRequests}

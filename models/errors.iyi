@@ -1,7 +1,11 @@
-# Errors a model answers, and the `@[Table]` annotation. None of them knows
-# about HTTP: the controller layer turns them into responses, in one place
-# (controllers/error_pages.iyi).
-module model/errors
+# Defines the errors a model returns, and the `@[Table]` annotation.
+#
+#   post.errors.add("title", "is taken")
+#   post.errors.full_messages    # ["Title is taken"]
+#
+# None of them knows about HTTP: controllers/error_pages.iyi turns them into
+# responses, in one place.
+module models/errors
 
 import std/text
 import support/locale::{t, attribute_name}

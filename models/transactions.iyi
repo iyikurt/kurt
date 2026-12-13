@@ -1,21 +1,24 @@
-# Transactions. The transaction is handed on explicitly, `on: tx`, and not
-# kept somewhere ambient: a server runs many requests at once, and a query
-# that found "the current transaction" by itself could land in another
-# request's.
+# Runs several writes as one: all of them are kept, or none.
 #
 #   Post.transaction do |tx|
 #     post.save(on: tx)!
 #     Comment.where(post_id: post.id).on(tx).delete_all!
 #   end
 #
-# The block's error rolls everything back and is answered; so does leaving
-# the block early (`!`). Otherwise it commits and answers the block's value.
-module model/transactions
+# An error from the block rolls everything back and is returned; so does
+# leaving the block early (`!`). Otherwise it commits and returns the block's
+# value.
+#
+# The transaction is handed on explicitly, `on: tx`, and not kept somewhere
+# ambient: a server runs many requests at once, and a query that found "the
+# current transaction" by itself could land in another request's.
+module models/transactions
 
 import db/db/core
 import db/db/errors::{DBError}
 import databases/datasource::{database}
 
+# An open transaction, to pass as `on:`.
 pub class Transaction
   getter inner : ::Db::Core::Transaction
 
@@ -27,8 +30,8 @@ pub class Transaction
   end
 end
 
-# Where a statement runs: the transaction's connection when there is one,
-# the pool when not.
+# Returns where a statement runs: the transaction's connection when there is
+# one, the pool when not.
 pub def session_for(on : Transaction?) : ::Db::Core::Connection | ::Db::Core::Database
   if tx = on
     tx.connection
@@ -37,7 +40,8 @@ pub def session_for(on : Transaction?) : ::Db::Core::Connection | ::Db::Core::Da
   end
 end
 
-# A transaction of its own, or one nested in *on* (a savepoint).
+# Runs the block in a transaction of its own, or in one nested in *on* (a
+# savepoint).
 pub def transaction(on : Transaction? = nil, & : Transaction -> T) : T | Nil | DBError forall T
   if outer = on
     outer.inner.transaction { |tx| yield Transaction.new(tx) }

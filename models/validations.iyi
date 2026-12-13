@@ -1,4 +1,5 @@
-# Validations and callbacks, written in the class body:
+# Checks records before they are saved, and runs callbacks around the save.
+# Both are written in the class body, above `derive model`:
 #
 #   class User < ApplicationRecord
 #     validates :name, presence: true, length: {maximum: 60}
@@ -17,22 +18,22 @@
 # order. A `def validate(errors : Errors)` still runs, after them, for rules
 # of your own. A callback that answers a DBError stops the save or destroy
 # and hands the error up; any other answer is ignored.
-module model/validations
+module models/validations
 
 import std/text
 import std/time::{Time}
 import std/regex::{Regex}
 import db/db/errors::{DBError}
-import model/errors::{Errors}
+import models/errors::{Errors}
 import support/locale::{t}
-import model/querying::{Query}
+import models/querying::{Query}
 
 # What `validates` and the callback lines expand to names these.
 pub import db/db/errors
-pub import model/errors
-pub import model/querying
+pub import models/errors
+pub import models/querying
 
-# Blank: an empty or all-space string, nil, or a link column (`*_id`) that is
+# Whether a value is blank: an empty or all-space string, nil, or a link column (`*_id`) that is
 # still 0. A number, a time or false is there.
 pub def blank?(field : String, value : String) : Bool
   value.strip.empty?
@@ -50,11 +51,14 @@ pub def blank?(field : String, value : Float64 | Bool | Time) : Bool
   false
 end
 
+# Adds an error when *value* is blank. `validates` calls this and the checks
+# below; applications do not.
 pub def check_presence(errors : Errors, field : String, value : V, message : String?) : Nil forall V
   errors.add(field, message || t("errors.blank")) if blank?(field, value)
 end
 
-# Length of a string field; nil passes (a nilable column that is empty).
+# Checks the length of a string field. nil passes (a nilable column that is
+# empty).
 pub def check_length(errors : Errors, field : String, value : String?, minimum : Int32?, maximum : Int32?, exactly : Int32?, message : String?) : Nil
   return if value.nil?
   size = value.size
@@ -69,11 +73,13 @@ pub def check_length(errors : Errors, field : String, value : String?, minimum :
   end
 end
 
+# Checks a string field against *pattern*; nil passes.
 pub def check_format(errors : Errors, field : String, value : String?, pattern : Regex, message : String?) : Nil
   return if value.nil?
   errors.add(field, message || t("errors.invalid")) unless value =~ pattern
 end
 
+# Adds an error when *allowed* does not have *value*.
 pub def check_inclusion(errors : Errors, field : String, value : V, allowed : Array(A), message : String?) : Nil forall V, A
   errors.add(field, message || t("errors.inclusion")) unless allowed.includes?(value)
 end
@@ -98,27 +104,27 @@ end
 # yet when the next line's macro looks.)
 pub macro validates(*fields, presence = nil, length = nil, format = nil, inclusion = nil, uniqueness = nil, message = nil)
   {% line = @caller ? @caller.first.line_number : 0 %}
-  def __kurt_validations__{{ fields.map(&.id).join("__").id }}__l{{ line }}(errors : ::Kurt::Model::Errors::Errors) : ::Db::Errors::DBError?
+  def __kurt_validations__{{ fields.map(&.id).join("__").id }}__l{{ line }}(errors : ::Kurt::Models::Errors::Errors) : ::Db::Errors::DBError?
     {% for field in fields %}
       {% name = field.id.stringify %}
       {% if presence %}
-        ::Kurt::Model::Validations.check_presence(errors, {{ name }}, {{ field.id }}, {{ message }})
+        ::Kurt::Models::Validations.check_presence(errors, {{ name }}, {{ field.id }}, {{ message }})
       {% end %}
       {% if length %}
         {% if length[:in] %}
-          ::Kurt::Model::Validations.check_length(errors, {{ name }}, {{ field.id }}, {{ length[:in].begin }}, {{ length[:in].end }}, nil, {{ message }})
+          ::Kurt::Models::Validations.check_length(errors, {{ name }}, {{ field.id }}, {{ length[:in].begin }}, {{ length[:in].end }}, nil, {{ message }})
         {% else %}
-          ::Kurt::Model::Validations.check_length(errors, {{ name }}, {{ field.id }}, {{ length[:minimum] }}, {{ length[:maximum] }}, {{ length[:is] }}, {{ message }})
+          ::Kurt::Models::Validations.check_length(errors, {{ name }}, {{ field.id }}, {{ length[:minimum] }}, {{ length[:maximum] }}, {{ length[:is] }}, {{ message }})
         {% end %}
       {% end %}
       {% if format %}
-        ::Kurt::Model::Validations.check_format(errors, {{ name }}, {{ field.id }}, {{ format.is_a?(NamedTupleLiteral) ? format[:with] : format }}, {{ message }})
+        ::Kurt::Models::Validations.check_format(errors, {{ name }}, {{ field.id }}, {{ format.is_a?(NamedTupleLiteral) ? format[:with] : format }}, {{ message }})
       {% end %}
       {% if inclusion %}
-        ::Kurt::Model::Validations.check_inclusion(errors, {{ name }}, {{ field.id }}, {{ inclusion.is_a?(NamedTupleLiteral) ? inclusion[:in] : inclusion }}, {{ message }})
+        ::Kurt::Models::Validations.check_inclusion(errors, {{ name }}, {{ field.id }}, {{ inclusion.is_a?(NamedTupleLiteral) ? inclusion[:in] : inclusion }}, {{ message }})
       {% end %}
       {% if uniqueness %}
-        if failure = ::Kurt::Model::Validations.check_uniqueness(errors, {{ name }}, self.class.query.on(@__kurt_on).where({{ name }}, {{ field.id }}).where_not("id", @id), {{ message }})
+        if failure = ::Kurt::Models::Validations.check_uniqueness(errors, {{ name }}, self.class.query.on(@__kurt_on).where({{ name }}, {{ field.id }}).where_not("id", @id), {{ message }})
           return failure
         end
       {% end %}
@@ -140,38 +146,40 @@ pub macro __kurt_callbacks(hook, names)
   end
 end
 
+# Each of these names methods to call at that moment of a save or destroy, in
+# the order they are written: `before_save :set_slug, :strip_title`.
 pub macro before_validation(*names)
-  ::Kurt::Model::Validations.__kurt_callbacks(:before_validation, {{ names }})
+  ::Kurt::Models::Validations.__kurt_callbacks(:before_validation, {{ names }})
 end
 
 pub macro before_save(*names)
-  ::Kurt::Model::Validations.__kurt_callbacks(:before_save, {{ names }})
+  ::Kurt::Models::Validations.__kurt_callbacks(:before_save, {{ names }})
 end
 
 pub macro after_save(*names)
-  ::Kurt::Model::Validations.__kurt_callbacks(:after_save, {{ names }})
+  ::Kurt::Models::Validations.__kurt_callbacks(:after_save, {{ names }})
 end
 
 pub macro before_create(*names)
-  ::Kurt::Model::Validations.__kurt_callbacks(:before_create, {{ names }})
+  ::Kurt::Models::Validations.__kurt_callbacks(:before_create, {{ names }})
 end
 
 pub macro after_create(*names)
-  ::Kurt::Model::Validations.__kurt_callbacks(:after_create, {{ names }})
+  ::Kurt::Models::Validations.__kurt_callbacks(:after_create, {{ names }})
 end
 
 pub macro before_update(*names)
-  ::Kurt::Model::Validations.__kurt_callbacks(:before_update, {{ names }})
+  ::Kurt::Models::Validations.__kurt_callbacks(:before_update, {{ names }})
 end
 
 pub macro after_update(*names)
-  ::Kurt::Model::Validations.__kurt_callbacks(:after_update, {{ names }})
+  ::Kurt::Models::Validations.__kurt_callbacks(:after_update, {{ names }})
 end
 
 pub macro before_destroy(*names)
-  ::Kurt::Model::Validations.__kurt_callbacks(:before_destroy, {{ names }})
+  ::Kurt::Models::Validations.__kurt_callbacks(:before_destroy, {{ names }})
 end
 
 pub macro after_destroy(*names)
-  ::Kurt::Model::Validations.__kurt_callbacks(:after_destroy, {{ names }})
+  ::Kurt::Models::Validations.__kurt_callbacks(:after_destroy, {{ names }})
 end
