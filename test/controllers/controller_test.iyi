@@ -4,7 +4,7 @@ import std/text
 import db/db/errors::{DBError}
 import web/iyi_web/router::{Router, RouteHandler}
 import web/iyi_web/harness::{http_request, form_request}
-import testing::{dispatch}
+import testing/requests::{dispatch}
 import databases/datasource::{database}
 import model/errors::*
 import model/transactions::*

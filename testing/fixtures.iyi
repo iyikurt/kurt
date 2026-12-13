@@ -1,5 +1,6 @@
-# Fixtures: rows for the test database, written as YAML in
-# test/fixtures/<table>.yml, one entry per label.
+# Loads fixtures, the rows each test file starts with, into the test database.
+#
+# They are YAML in test/fixtures/<table>.yml, one entry per label:
 #
 #   # test/fixtures/users.yml
 #   ada:
@@ -12,13 +13,11 @@
 #     title: Welcome
 #     user: ada                  # user_id: the id of users.yml's ada
 #
-# Each test file starts with them loaded afresh into the test database (what
-# an earlier file changed is gone), and reaches a row by its label:
-# `users(:ada)`. A label's
-# id is the same on every run (`fixture_id`), which is how one fixture
-# points at another by label. created_at and updated_at are filled in when
-# the table has them.
-module fixtures
+# Each test file loads them afresh, so what an earlier file changed is gone,
+# and reaches a row by its label: `users(:ada)`. A label's id is the same on
+# every run (`fixture_id`), which is how one fixture points at another by
+# label. created_at and updated_at are filled in when the table has them.
+module testing/fixtures
 
 import std/text
 import std/dir::{Dir}
@@ -33,6 +32,7 @@ import db/db/value::{DBValue}
 import support/environment::{numbered_placeholders}
 import databases/schema::{Table, Column, find}
 
+# One entry of a file: its label and its columns' values, as written.
 pub class Fixture
   getter label : String
   getter values : Array(Tuple(String, Any))
@@ -65,8 +65,8 @@ pub class FixtureRow
   end
 end
 
-# A label's id: a hash of the label (FNV-1a), below 2^30, the
-# same on every run and in every table.
+# Returns a label's id: a hash of the label (FNV-1a) below 2^30, the same on
+# every run and in every table.
 pub def fixture_id(label : String) : Int64
   hash = 2166136261_u64
   label.each_byte { |byte| hash = ((hash ^ byte.to_u64) * 16777619_u64) & 0xFFFFFFFF_u64 }
@@ -77,7 +77,8 @@ def key_text(key : Any) : String
   key.as_s? || key.to_s
 end
 
-# The fixtures in *text*, the YAML of *path*; a String says what is wrong.
+# Returns the fixtures in *text*, the YAML of *path*. A String says what is
+# wrong.
 pub def parse_fixtures(table : String, path : String, text : String) : FixtureSet | String
   doc = YAML.parse?(text)
   return path + ": not YAML this reader takes" if doc.nil?
@@ -107,7 +108,7 @@ def parse_time(text : String) : Time?
   nil
 end
 
-# *value* as the column's type wants it; a String says what is wrong.
+# Returns *value* as the column's type wants it. A String says what is wrong.
 def column_value(value : Any, column : Column) : DBValue | String
   return nil if value.null?
   # A column that allows NULL (`Time?`) converts as its type does.
@@ -144,8 +145,8 @@ def column_value(value : Any, column : Column) : DBValue | String
   "is not a " + column.type + ": " + value.to_s
 end
 
-# The rows *set* inserts into its table, as *tables* (db/schema.json) has
-# it; a String says what is wrong.
+# Returns the rows *set* inserts into its table, which *tables* (db/schema.json)
+# describes. A String says what is wrong.
 pub def fixture_rows(set : FixtureSet, tables : Array(Table), now : Time = Time.utc) : Array(FixtureRow) | String
   table = find(tables, set.table)
   return set.path + ": no table " + set.table + " in db/schema.json (run `kurt db:migrate`)" if table.nil?
@@ -213,8 +214,7 @@ pub def load_fixtures(database : Database, postgres : Bool, sets : Array(Fixture
   nil
 end
 
-# Every set in *dir* (test/fixtures), sorted by file; a String says what is
-# wrong.
+# Reads every set in *dir*, sorted by file. A String says what is wrong.
 pub def read_fixture_sets(dir : String = "test/fixtures") : Array(FixtureSet) | String
   sets = [] of FixtureSet
   return sets unless Dir.exists?(dir)
@@ -227,8 +227,8 @@ pub def read_fixture_sets(dir : String = "test/fixtures") : Array(FixtureSet) | 
   sets
 end
 
-# What a test file does first: the fixtures in *dir*, loaded into *database*
-# over what is there.
+# Loads the fixtures in *dir* into *database*, over what is there. Generated
+# code calls this at the start of each test file; applications do not.
 pub def reload_fixtures(database : Database, postgres : Bool, tables : Array(Table), dir : String = "test/fixtures") : Nil | DBError | String
   sets = read_fixture_sets(dir)
   return sets if sets.is_a?(String)

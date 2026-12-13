@@ -31,7 +31,7 @@ import cmd/kurt/generators::*
 import cmd/kurt/authentication_generators::*
 import cmd/kurt/autoload::*
 import databases/schema::{Table, introspect, to_json, parse, find}
-import fixtures::{FixtureSet, read_fixture_sets}
+import testing/fixtures::{FixtureSet, read_fixture_sets}
 import cmd/kurt/exporter::{get_paths, output_file, local_links}
 import cmd/kurt/version_check::{version_mismatch}
 import cmd/kurt/locales::{Message, parse_locale, chosen_locale, locales_module}

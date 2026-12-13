@@ -1,4 +1,4 @@
-module test/fixtures_test
+module test/testing/fixtures_test
 
 import std/text
 import std/time::{Time}
@@ -6,7 +6,7 @@ import std/password::{Bcrypt}
 import db/db/errors::{DBError}
 import databases/datasource::{database, postgres?}
 import databases/schema::{Table, Column}
-import fixtures::*
+import testing/fixtures::*
 
 def run : Nil | DBError
   db = database

@@ -4,7 +4,7 @@ import std/text
 import cmd/kurt/autoload::*
 import databases/schema::{Table, Column}
 import std/yaml::{Any}
-import fixtures::{FixtureSet, Fixture, fixture_id}
+import testing/fixtures::{FixtureSet, Fixture, fixture_id}
 
 # imports are lifted out, and their lines left blank so numbering holds
 imports, lines = split_imports("import std/json::{JSON}\nclass A\nend\n")

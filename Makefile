@@ -10,7 +10,7 @@ PG_URL ?= postgres://localhost/kurt_test
 
 # What bin/kurt is built from; a new folder has to be added here. `find` would
 # do it alone, but cmd.exe has another command by that name.
-SOURCES = $(wildcard *.iyi support/*.iyi databases/*.iyi cmd/kurt/*.iyi)
+SOURCES = $(wildcard *.iyi support/*.iyi databases/*.iyi testing/*.iyi cmd/kurt/*.iyi)
 
 ifeq ($(OS),Windows_NT)
 # make may run these under cmd.exe, which has no `mkdir -p` or `ln`, and
@@ -46,7 +46,7 @@ test-pg:
 	DATABASE_URL="$(PG_URL)" $(IYI) run test/model/record_test.iyi
 	DATABASE_URL="$(PG_URL)" $(IYI) run test/model/querying_test.iyi
 	DATABASE_URL="$(PG_URL)" $(IYI) run test/model/edge_cases_test.iyi
-	DATABASE_URL="$(PG_URL)" $(IYI) run test/fixtures_test.iyi
+	DATABASE_URL="$(PG_URL)" $(IYI) run test/testing/fixtures_test.iyi
 	DATABASE_URL="$(PG_URL)" $(IYI) run test/authentication_test.iyi
 	DATABASE_URL="$(PG_URL)" $(IYI) run test/jobs/jobs_test.iyi
 	DATABASE_URL="$(PG_URL)" $(IYI) run test/controllers/storage_test.iyi

@@ -1396,12 +1396,12 @@ The model, fixture, authentication, jobs and storage tests pass on both SQLite a
 | `support/json_writer.iyi` | the JSON that `json(data)` writes |
 | `support/locale.iyi` | `t`, `set_locale`, Kurt's English messages |
 | `cmd/kurt/locales.iyi` | reads `config/locales/*.yml` into the build |
-| `testing.iyi` | the `dispatch` an application's tests send requests with |
+| `testing/requests.iyi` | the `dispatch` an application's tests send requests with |
 | `cmd/kurt/exporter.iyi` | `kurt export`'s routes, output files and links |
 | `cmd/kurt/version_check.iyi` | whether an application requires this kurt's own Kurt |
 | `databases/migrator.iyi` | timestamped SQL migrations |
 | `databases/release.iyi` | the release binary's `db:migrate` / `db:status` commands |
-| `fixtures.iyi` | reads `test/fixtures/*.yml` and loads them into the test database |
+| `testing/fixtures.iyi` | reads `test/fixtures/*.yml` and loads them into the test database |
 | `databases/datasource.iyi` | connection pool, placeholder dialect |
 | `support/environment.iyi` | `KURT_ENV`, `DATABASE_URL` |
 | `support/inflector.iyi` | plural/singular, `underscore`, `camelize` |
