@@ -1,0 +1,103 @@
+# Writes app/controllers.iyi and app/mailers.iyi, with the model variables each
+# class uses declared: `@post : Post = Post.new`.
+module cmd/kurt/autoload/controllers
+
+import std/text
+import std/indexable
+import support/inflector::{pluralize, underscore}
+import cmd/kurt/autoload/imports::{mailers_imports, controllers_imports}
+import cmd/kurt/autoload/source::{Source, plain_lines, pragma, piece, header}
+
+# Returns app/controllers.iyi, ApplicationController first: a class's parent has
+# to be declared before it. *models* are the application's model names, for
+# `conventional_ivars`.
+pub def controllers_module(sources : Array(Source), models : Array(String) = [] of String) : String
+  ordered = sources.select { |s| s.path.ends_with?("/application_controller.iyi") }
+  sources.each { |s| ordered << s unless ordered.includes?(s) }
+  header("app/controllers", controllers_imports, ordered) + pieces(ordered, models)
+end
+
+# Returns app/mailers.iyi: every mailer, ApplicationMailer first, its model
+# variables declared as a controller's are. A module of its own, which
+# controllers (and jobs) import: a mail is sent from either.
+pub def mailers_module(sources : Array(Source), models : Array(String) = [] of String) : String
+  ordered = sources.select { |s| s.path.ends_with?("/application_mailer.iyi") }
+  sources.each { |s| ordered << s unless ordered.includes?(s) }
+  header("app/mailers", mailers_imports, ordered) + pieces(ordered, models)
+end
+
+# Returns the files' `controller_lines`, one after the other. Mailers and jobs
+# are written this way too.
+pub def pieces(sources : Array(Source), models : Array(String)) : String
+  sources.map { |source| piece(source, controller_lines(source, models)) }.join
+end
+
+# Returns a controller's lines: `pub`, and its model variables declared below
+# its class line.
+pub def controller_lines(source : Source, models : Array(String)) : Array(String)
+  code = plain_lines(source)
+  declarations = conventional_ivars(source.text, models)
+  return code if declarations.empty?
+  at = code.index { |line| line.starts_with?("pub class ") }
+  return code if at.nil?
+  result = code[0, at + 1] + declarations
+  return result if at + 1 >= code.size
+  # The line after the declarations is line at + 2 of the file again.
+  result << pragma(source.path, at + 2) + code[at + 1]
+  result + code[at + 2, code.size - at - 2]
+end
+
+# Returns the declarations of a controller's model variables, by convention:
+# `@post` holds a Post and starts as a blank one, `@posts` holds an Array(Post)
+# and starts empty, so neither is ever nil. A variable the file declares itself,
+# or one that names no model, is left alone.
+pub def conventional_ivars(text : String, models : Array(String)) : Array(String)
+  own = declared_ivars(text)
+  lines = [] of String
+  instance_variables(text).each do |name|
+    next if own.includes?(name)
+    models.each do |model|
+      singular = underscore(model)
+      if name == singular
+        lines << "  @" + name + " : " + model + " = " + model + ".new"
+      elsif name == pluralize(singular)
+        lines << "  @" + name + " : Array(" + model + ") = [] of " + model
+      end
+    end
+  end
+  lines
+end
+
+# The instance variables a file uses: `@post` in `@post.title` or
+# `@post = ...`, not `@@counter`.
+def instance_variables(text : String) : Array(String)
+  found = [] of String
+  chars = text.chars
+  index = 0
+  while index < chars.size
+    if chars[index] == '@' && (index == 0 || chars[index - 1] != '@') && index + 1 < chars.size && (chars[index + 1].ascii_lowercase? || chars[index + 1] == '_')
+      stop = index + 1
+      while stop < chars.size && (chars[stop].ascii_alphanumeric? || chars[stop] == '_')
+        stop += 1
+      end
+      name = chars[index + 1, stop - index - 1].join
+      found << name unless found.includes?(name)
+      index = stop
+    else
+      index += 1
+    end
+  end
+  found
+end
+
+# The instance variables a file declares itself: `@post : Post`.
+def declared_ivars(text : String) : Array(String)
+  found = [] of String
+  text.lines.each do |line|
+    stripped = line.strip
+    next unless stripped.starts_with?("@")
+    colon = stripped.index(" :")
+    found << stripped[1, colon - 1] if colon && colon > 1
+  end
+  found
+end

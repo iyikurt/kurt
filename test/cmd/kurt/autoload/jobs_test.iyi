@@ -1,0 +1,17 @@
+module test/cmd/kurt/autoload/jobs_test
+
+import std/text
+import cmd/kurt/autoload/jobs::*
+import cmd/kurt/autoload/source::{Source}
+
+# jobs: a module of their own, with the worker's dispatcher by class name
+welcome_job = Source.new("/app/jobs/welcome_job.iyi", "class WelcomeJob < ApplicationJob\n  def perform(user : User)\n  end\nend\n")
+app_job = Source.new("/app/jobs/application_job.iyi", "class ApplicationJob < Job\nend\n")
+assert job_classes(welcome_job.text) == ["WelcomeJob"]
+assert job_classes(app_job.text).empty?
+jobs = jobs_module([welcome_job, app_job], ["User"])
+assert jobs.includes?("module app/jobs\n")
+assert jobs.index("ApplicationJob < Job").as(Int32) < jobs.index("WelcomeJob <").as(Int32)
+assert jobs.includes?("  when \"WelcomeJob\" then WelcomeJob.__kurt_perform(arguments)\n")
+assert jobs.includes?("  when \"Kurt::Mail\" then perform_delivery(arguments)\n")
+assert jobs.includes?("pub def perform_enqueued_jobs : Int32")

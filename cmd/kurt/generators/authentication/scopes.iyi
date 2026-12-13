@@ -79,8 +79,8 @@ pub class AuthScope
   end
 end
 
-# Returns the scopes `authentication_for "users"` lines in config/routes.iyi name, with
-# their `path: "auth"` when they have one.
+# Returns the scopes `authentication_for "users"` lines in config/routes.iyi
+# name, with their `path: "auth"` when they have one.
 pub def auth_for_scopes(routes : String) : Array(Tuple(String, String?))
   found = [] of Tuple(String, String?)
   routes.lines.each do |line|
@@ -176,8 +176,8 @@ def auth_column_sql(name : String, postgres : Bool) : String
   end
 end
 
-# Returns the migration of a users table with every module's columns: turning a module on later
-# needs no migration.
+# Returns the migration of a users table with every module's columns: turning a
+# module on later needs no migration.
 pub def auth_users_migration(key : String, postgres : Bool) : String
   id = postgres ? "BIGSERIAL PRIMARY KEY" : "INTEGER PRIMARY KEY"
   stamp = postgres ? "TIMESTAMPTZ NOT NULL DEFAULT now()" : "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP"
@@ -206,8 +206,8 @@ pub def auth_columns_migration(key : String, existing : Array(String), postgres 
   "-- up\n" + up.join("\n") + "\n\n-- down\n" + down.join("\n") + "\n"
 end
 
-# Returns the function `authentication_for "users"` calls: every route of the scope's
-# modules.
+# Returns the function `authentication_for "users"` calls: every route of the
+# scope's modules.
 pub def auth_routes_source(scope : AuthScope) : String
   p = scope.path
   rows = [] of Tuple(String, String, String, String)

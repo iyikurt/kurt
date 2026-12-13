@@ -52,8 +52,8 @@ pub def job_test(name : String) : String
   IYI
 end
 
-# Returns the SQL of the queue's table. Its times are Unix seconds, which compare the same on
-# both databases.
+# Returns the SQL of the queue's table. Its times are Unix seconds, which
+# compare the same on both databases.
 pub def jobs_table_sql(postgres : Bool) : String
   id = postgres ? "BIGSERIAL PRIMARY KEY" : "INTEGER PRIMARY KEY"
   int = postgres ? "BIGINT" : "INTEGER"

@@ -1,0 +1,76 @@
+# Writes app/jobs.iyi: every job, and the worker that runs them.
+module cmd/kurt/autoload/jobs
+
+import std/text
+import cmd/kurt/autoload/controllers::{pieces}
+import cmd/kurt/autoload/imports::{jobs_imports}
+import cmd/kurt/autoload/source::{Source, header, string_literal}
+
+# Returns app/jobs.iyi: every job, ApplicationJob first, and what the worker
+# calls: one job class by its name, each in a task of its own (a panic there is
+# the job's failure), and the loops that take them.
+pub def jobs_module(sources : Array(Source), models : Array(String) = [] of String) : String
+  ordered = sources.select { |s| s.path.ends_with?("/application_job.iyi") }
+  sources.each { |s| ordered << s unless ordered.includes?(s) }
+  names = [] of String
+  ordered.each { |source| job_classes(source.text).each { |name| names << name } }
+  out = header("app/jobs", jobs_imports, ordered) + pieces(ordered, models)
+  out += "# One job, by its class's name: nil when done, else why not.\n"
+  out += "def __kurt_dispatch(name : String, arguments : String) : String?\n  case name\n"
+  names.each { |name| out += "  when " + string_literal(name) + " then " + name + ".__kurt_perform(arguments)\n" }
+  out += "  when \"Kurt::Mail\" then perform_delivery(arguments)\n  else \"no job class \" + name\n  end\nend\n\n"
+  out += "def __kurt_max_attempts(name : String) : Int32\n  case name\n"
+  names.each { |name| out += "  when " + string_literal(name) + " then " + name + ".max_attempts\n" }
+  out += "  else 5\n  end\nend\n\n"
+  out += JOB_RUNNER
+  out
+end
+
+# Returns the job classes a file declares: `class WelcomeJob < ApplicationJob`,
+# when the file has a `perform`.
+pub def job_classes(text : String) : Array(String)
+  return [] of String unless text.includes?("def perform")
+  found = [] of String
+  text.lines.each do |line|
+    next unless line.starts_with?("class ") && line.includes?("<")
+    name = line[6, line.index("<").as(Int32) - 6].strip
+    found << name unless name == "ApplicationJob"
+  end
+  found
+end
+
+# What app/jobs.iyi has after the jobs: the worker, and a test's
+# `perform_enqueued_jobs`.
+JOB_RUNNER = <<-IYI
+# A job in a task of its own: a panic in it fails the job, not the worker.
+def __kurt_run_job(job : Claimed) : Tuple(String?, Int32)
+  outcome = group do |inner|
+    task = inner.spawn do
+      __kurt_dispatch(job.job_class, job.arguments)
+    end
+    task.value
+  end
+  error = case outcome
+          when Panicked  then "panicked: " + outcome.message
+          when Cancelled then "cancelled"
+          else                outcome
+          end
+  {error, __kurt_max_attempts(job.job_class)}
+end
+
+# The worker: takes jobs until the process stops (`kurt jobs`, and beside
+# the server).
+pub def work_jobs : Int32 | DBError
+  work { |job| __kurt_run_job(job) }
+end
+
+# In a test: runs every job that is due now, and those they enqueue;
+# answers how many ran.
+pub def perform_enqueued_jobs : Int32
+  case ran = work(once: true) { |job| __kurt_run_job(job) }
+  in Int32   then ran
+  in DBError then raise "perform_enqueued_jobs: " + ran.message + " (is there a kurt_jobs table? `kurt generate job` writes its migration)"
+  end
+end
+
+IYI

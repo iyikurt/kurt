@@ -8,8 +8,8 @@ import std/text
 # so Tailwind is told about them.
 pub FORM_CLASSES_SOURCE = "@source inline(\"input input-error select select-error textarea textarea-error checkbox checkbox-error file-input file-input-error btn btn-primary fieldset-legend w-full\");"
 
-# Returns app.css with the form builder's classes, for an application made before
-# them; nil when it has them.
+# Returns app.css with the form builder's classes, for an application made
+# before them; nil when it has them.
 pub def with_form_classes(css : String) : String?
   return nil if css.includes?(FORM_CLASSES_SOURCE)
   anchor = "@source \"../../views/**/*.eiy\";"
@@ -17,9 +17,9 @@ pub def with_form_classes(css : String) : String?
   css.sub(anchor, anchor + "\n" + FORM_CLASSES_SOURCE)
 end
 
-# Returns app/assets/tailwind/app.css: what `kurt dev` and `kurt build` compile into
-# public/assets/app.css with the Tailwind CLI. The classes are read from the
-# views; daisyUI's two files sit next to this one.
+# Returns app/assets/tailwind/app.css: what `kurt dev` and `kurt build` compile
+# into public/assets/app.css with the Tailwind CLI. The classes are read from
+# the views; daisyUI's two files sit next to this one.
 pub def tailwind_css : String
   <<-CSS
   /* The application's styles: Tailwind CSS with daisyUI (https://daisyui.com).

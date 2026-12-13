@@ -75,7 +75,8 @@ pub def auth_view(name : String, key : String, daisy : Bool) : String
   end
 end
 
-# Returns the layout's links: who is signed in and a sign-out button, or the way in.
+# Returns the layout's links: who is signed in and a sign-out button, or the way
+# in.
 pub def auth_nav(scope : AuthScope, daisy : Bool) : String
   s = scope.singular
   if daisy
@@ -98,12 +99,13 @@ pub def auth_input(field : String, label : String, kind : String, extra : String
   end
 end
 
-# The classes Kurt's sign-in and other views use: those views are in
-# .kurt/build until `kurt generate authentication:views` copies them, so Tailwind,
-# which reads app/views, is told about them.
+# The classes Kurt's sign-in and other views use: those views are in .kurt/build
+# until `kurt generate authentication:views` copies them, so Tailwind, which
+# reads app/views, is told about them.
 pub AUTH_CLASSES_SOURCE = "@source inline(\"mx-auto max-w-sm text-3xl font-bold mb-6 mt-4 mt-6 card card-body bg-base-100 shadow-sm fieldset label alert alert-error font-semibold list-disc ml-5 flex flex-col gap-1 text-sm link link-primary btn btn-primary btn-ghost text-error\");"
 
-# Returns app.css with those classes; nil when it has them, or is not Tailwind's.
+# Returns app.css with those classes; nil when it has them, or is not
+# Tailwind's.
 pub def with_auth_classes(css : String) : String?
   return nil if css.includes?(AUTH_CLASSES_SOURCE)
   anchor = "@source \"../../views/**/*.eiy\";"

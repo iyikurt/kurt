@@ -1,0 +1,35 @@
+module test/cmd/kurt/autoload/entry_test
+
+import std/text
+import cmd/kurt/autoload/entry::*
+import cmd/kurt/autoload/imports::{entry_imports}
+import cmd/kurt/autoload/source::{Source}
+
+# the entry: a worker beside the server, and `jobs`, only with a queue
+queued = entry_module("blog", nil, "/b/blog.iyi", [{"db/migrations/1_create_kurt_jobs.sql", "-- up\nCREATE TABLE kurt_jobs (id INTEGER);\n"}])
+assert queued.includes?("if Program.args[0]? == \"jobs\"")
+assert queued.includes?("    g.spawn(unit: :new) do\n      work_jobs\n")
+plain = entry_module("blog", nil, "/b/blog.iyi")
+assert !plain.includes?("work_jobs\n")
+assert plain.includes?("mount routes\nrun\n")
+
+# routes become the body of `routes`
+routes = routes_module(Source.new("/config/routes.iyi", "root HomeController, :index\n"), "/build/app/routes.iyi")
+assert routes.includes?("pub def routes : Router\n  router = Router.new\n" + %(#<loc:"/config/routes.iyi",1,1>root HomeController, :index))
+assert routes.includes?("install_error_pages router\n  router\nend\n")
+
+# db/seeds.iyi runs in a function, so `!` works and a failure is reported
+seeds = seeds_module(Source.new("/app/db/seeds.iyi", "import std/json\nUser.create(name: \"Ada\")!\n"))
+assert seeds.includes?("module seeds\n")
+assert seeds.includes?("import std/json\n")
+assert seeds.includes?("def __kurt_seed : Nil | DBError | Invalid | NotFound\n")
+assert seeds.includes?("User.create(name: \"Ada\")!\n")
+assert seeds.includes?("STDERR.puts \"kurt db:seed: \" + failure.message")
+
+# a release binary: migrations inside, db: commands before the config
+entry = entry_module("blog", Source.new("/app/config/application.iyi", "SECRET = session_secret(\"x\")\n"), "/app/.kurt/build/blog.iyi",
+                     [{"db/migrations/1_a.sql", "-- up\nCREATE TABLE a (x INT);\n"}])
+assert entry.includes?("KURT_MIGRATIONS = [\n  {\"db/migrations/1_a.sql\", \"-- up\\nCREATE TABLE a (x INT);\\n\"},\n] of Tuple(String, String)")
+assert entry.index("run_database_command").as(Int32) < entry.index("session_secret(").as(Int32)
+assert entry.includes?("config.app_name = \"blog\"")
+assert entry_imports.includes?("import web/iyi_web/security_headers::{SecurityHeadersHandler}")

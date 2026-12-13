@@ -1,0 +1,25 @@
+module test/cmd/kurt/autoload/tests_test
+
+import std/text
+import std/yaml::{Any}
+import testing/fixtures::{FixtureSet, Fixture, fixture_id}
+import cmd/kurt/autoload/imports::{test_imports}
+import cmd/kurt/autoload/tests::*
+
+# fixtures: one function per set with a model, reloaded by each test file
+users_set = FixtureSet.new("users", "test/fixtures/users.yml", [Fixture.new("ada", [] of Tuple(String, Any))])
+tags_set = FixtureSet.new("tags", "test/fixtures/tags.yml", [] of Fixture)
+fx = fixtures_module([users_set, tags_set], [{"User", "users"}], "/app/test/fixtures", "/app/db/schema.json")
+assert fx.includes?("module app/fixtures\n")
+assert fx.includes?("pub def users(label : Symbol) : User\n")
+assert fx.includes?("when \"ada\" then " + fixture_id("ada").to_s + "_i64\n")
+assert fx.includes?("reload_fixtures(database, postgres?, parse(File.read(\"/app/db/schema.json\")), \"/app/test/fixtures\")")
+win = fixtures_module([users_set], [{"User", "users"}], "C:\\src\\blog/test/fixtures", "C:\\src\\blog/db/schema.json")
+assert win.includes?("File.read(\"C:\\\\src\\\\blog/db/schema.json\")), \"C:\\\\src\\\\blog/test/fixtures\")")
+assert win.includes?("\" in \" + \"test/fixtures/users.yml\"\n")
+assert !fx.includes?("def tags(")                        # no Tag model
+assert !fixtures_module([] of FixtureSet, [{"User", "users"}]).includes?("reload_fixtures(database")   # nothing to load
+assert test_imports.includes?("import app/fixtures::*")
+
+# a test sends mail
+assert test_imports.includes?("import app/mailers::*")

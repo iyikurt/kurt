@@ -283,7 +283,8 @@ def daisy_page_view(names : Names, title : String, editing : Bool) : String
   out + "  <%= link_to \"Back to " + humanize(names.plural).downcase + "\", \"/" + names.plural + "\", class: \"link\" %>\n</div>\n"
 end
 
-# Returns a controller with the named actions, each rendering a view of its name.
+# Returns a controller with the named actions, each rendering a view of its
+# name.
 pub def plain_controller(name : String, actions : Array(String)) : String
   plural = underscore(name)
   out = "class " + camelize(plural) + "Controller < ApplicationController\n"
@@ -304,8 +305,8 @@ pub def plain_view(name : String, action : String, daisy : Bool = false) : Strin
   "<% content_for \"title\" do %>" + camelize(plural) + "#" + action + "<% end -%>\n<h1>" + camelize(plural) + "#" + action + "</h1>\n<p>Find me in app/views/" + plural + "/" + action + ".eiy</p>\n"
 end
 
-# Returns the test of a scaffold, through the routes, without a socket. `kurt test`
-# runs it against a freshly migrated test database.
+# Returns the test of a scaffold, through the routes, without a socket. `kurt
+# test` runs it against a freshly migrated test database.
 pub def scaffold_test(app : String, names : Names, fields : Array(Field)) : String
   body = [] of String
   fields.each do |field|

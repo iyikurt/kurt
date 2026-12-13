@@ -1,0 +1,47 @@
+# Writes the tests, and app/fixtures.iyi with the records they start from.
+module cmd/kurt/autoload/tests
+
+import std/text
+import testing/fixtures::{FixtureSet, fixture_id}
+import cmd/kurt/autoload/imports::{test_imports}
+import cmd/kurt/autoload/source::{Source, split_imports, pragma, header, string_literal}
+
+# Returns the module of one test/<name>_test.iyi.
+pub def test_module(name : String, source : Source) : String
+  header(name, test_imports, [source]) + pragma(source.path, 1) + split_imports(source.text)[1].join("\n") + "\n"
+end
+
+# Returns app/fixtures.iyi. A test reaches a fixture by its label: `users(:ada)`
+# is the User that test/fixtures/users.yml calls ada, read from the database, so
+# it is what the test's own requests changed it to. *models* pairs each model
+# with its table; a set with no model (a join table) gets no function.
+pub def fixtures_module(sets : Array(FixtureSet), models : Array(Tuple(String, String)), dir : String = "test/fixtures", schema_path : String = "db/schema.json") : String
+  out = "# Written by kurt from test/fixtures; edit those, not this.\nmodule app/fixtures\n\n"
+  out += "import std/file\nimport kurt/models/errors\nimport app/models::*\n"
+  out += "import db/db/errors::{DBError}\nimport kurt/databases/datasource::{database, postgres?}\n"
+  out += "import kurt/databases/schema::{Table, parse}\nimport kurt/testing/fixtures::{reload_fixtures}\n\n"
+  unless sets.empty?
+    # Each test file imports this module, so each starts with the fixtures.
+    out += "case failure = reload_fixtures(database, postgres?, parse(File.read(" + string_literal(schema_path) + ")), " + string_literal(dir) + ")\n"
+    out += "in Nil     then nil\nin DBError then raise \"loading test/fixtures: \" + failure.message\n"
+    out += "in String  then raise failure\nend\n\n"
+  end
+  sets.each do |set|
+    model = models.find { |pair| pair[1] == set.table }
+    next if model.nil?
+    name = model[0]
+    out += "# " + set.path + "\n"
+    out += "pub def " + set.table + "(label : Symbol) : " + name + "\n"
+    out += "  id = case label.to_s\n"
+    set.labels.each { |label| out += "       when \"" + label + "\" then " + fixture_id(label).to_s + "_i64\n" }
+    out += "       else raise \"no fixture \" + label.inspect + \" in \" + " + string_literal(set.path) + "\n"
+    out += "       end\n"
+    out += "  case found = " + name + ".find(id)\n"
+    out += "  in " + name + " then found\n"
+    out += "  in ::Kurt::Models::Errors::NotFound, ::Db::Errors::DBError then raise " + set.table + "_fixture_gone(label, found.message)\n"
+    out += "  end\nend\n\n"
+    out += "def " + set.table + "_fixture_gone(label : Symbol, why : String) : String\n"
+    out += "  \"" + set.table + "(\" + label.inspect + \"): \" + why + \" (a test deleted it?)\"\nend\n\n"
+  end
+  out
+end

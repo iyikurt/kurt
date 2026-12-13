@@ -5,9 +5,10 @@ module cmd/kurt/generators/authentication/mailer
 import std/text
 import cmd/kurt/generators/authentication/scopes::{AuthScope}
 
-# Returns the mailer with the mails the scope sends. *views* maps "mailer/reset_password_instructions"
-# and the rest to where their views are, and "layout" to the mail layout,
-# when the build writes it; a copy in app/mailers reads app/views/authentication/mailer.
+# Returns the mailer with the mails the scope sends. *views* maps
+# "mailer/reset_password_instructions" and the rest to where their views are,
+# and "layout" to the mail layout, when the build writes it; a copy in
+# app/mailers reads app/views/authentication/mailer.
 pub def auth_mailer(scope : AuthScope, parent : String, views : Hash(String, String)? = nil) : String
   methods = [] of Tuple(String, String, String)
   methods << {"confirmation_instructions", "Confirmation instructions", "confirmation"}

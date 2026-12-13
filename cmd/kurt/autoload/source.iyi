@@ -1,0 +1,104 @@
+# Turns an application's files into iyi modules. The files a person writes have
+# no module header and no imports:
+#
+#   app/models/post.iyi
+#
+#     class Post < ApplicationRecord
+#       property title : String
+#       belongs_to user : User
+#     end
+#
+# and `kurt dev` / `kurt test` compile what this folder writes from them
+# into .kurt/build/:
+#
+#   app/models.iyi       every model, with `pub`, a `property` per column of
+#                        its table in db/schema.json, and `derive model` added
+#   app/mailers.iyi      every mailer, ApplicationMailer first
+#   app/jobs.iyi         every job, and the worker that runs them
+#   app/controllers.iyi  every controller, ApplicationController first, with
+#                        `@post : Post = Post.new` and `@posts : Array(Post) =
+#                        [] of Post` declared for the model variables it uses
+#   app/routes.iyi       config/routes.iyi inside `def routes : Router`
+#   <app>.iyi            the entry: config/application.iyi, mount, run
+#   <name>_test.iyi      one per test/<name>_test.iyi
+#
+# Each module gets the imports its kind needs. Every piece carries a
+# location pragma, so an error is reported at the line of the file the
+# person wrote, not of the generated one, and `render` resolves views from
+# that file too.
+#
+# Why one module for all models: `import` forms a DAG (SPEC.md R-1), and a
+# User has many Posts while a Post belongs to a User. In one module they may
+# name each other freely.
+module cmd/kurt/autoload/source
+
+import std/text
+
+# A file of the application: where it is, and its text.
+pub class Source
+  getter path : String
+  getter text : String
+
+  def initialize(@path : String, @text : String)
+  end
+end
+
+# Returns a file's own `import` lines, and its lines with each of them blanked,
+# so every other line keeps its number.
+pub def split_imports(text : String) : Tuple(Array(String), Array(String))
+  imports = [] of String
+  lines = [] of String
+  text.lines.each do |line|
+    if line.starts_with?("import ") || line.starts_with?("pub import ")
+      imports << line.strip
+      lines << ""
+    else
+      lines << line
+    end
+  end
+  {imports, lines}
+end
+
+# Returns a line with `pub` before a top-level `class X`, `struct X` or
+# `enum X`: another module (the routes, a test) has to reach them.
+pub def publish(line : String) : String
+  ["class ", "struct ", "enum ", "abstract class "].each do |keyword|
+    return "pub " + line if line.starts_with?(keyword)
+  end
+  line
+end
+
+# Returns a file's lines with its top-level types `pub`.
+pub def plain_lines(source : Source) : Array(String)
+  _, lines = split_imports(source.text)
+  lines.map { |line| publish(line) }
+end
+
+# Returns a location pragma: what follows it on the same line is line *line* of
+# *path*, for errors and for `render`. It is written in front of that line: on a
+# line of its own, iyi counts the newline after it too and every location is one
+# too far. The path is read as a string literal, so a Windows path's backslashes
+# are escaped: unescaped, `\b` in `C:\src\blog` was a backspace.
+pub def pragma(path : String, line : Int32) : String
+  "#<loc:\"" + path.gsub("\\", "\\\\").gsub("\"", "\\\"") + "\"," + line.to_s + ",1>"
+end
+
+# Returns a file's lines as a module holds them, located in that file.
+pub def piece(source : Source, lines : Array(String)) : String
+  pragma(source.path, 1) + lines.join("\n") + "\n\n"
+end
+
+# Returns a module's first lines: its name, the imports its kind needs and those
+# its files write themselves.
+pub def header(name : String, imports : Array(String), sources : Array(Source)) : String
+  all = imports.dup
+  sources.each do |source|
+    split_imports(source.text)[0].each { |line| all << line unless all.includes?(line) }
+  end
+  "# Written by kurt from the application's files; edit those, not this.\nmodule " + name + "\n\n" + all.join("\n") + "\n\n"
+end
+
+# Returns *text* as an iyi string literal.
+pub def string_literal(text : String) : String
+  "\"" + text.gsub("\\", "\\\\").gsub("\"", "\\\"").gsub("#", "\\#").gsub("\n", "\\n").gsub("\r", "\\r").gsub("\t", "\\t") + "\""
+end

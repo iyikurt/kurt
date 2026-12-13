@@ -40,7 +40,12 @@ import cmd/kurt/generators/authentication/controllers::*
 import cmd/kurt/generators/authentication/views::*
 import cmd/kurt/generators/authentication/mailer::*
 import cmd/kurt/generators/authentication/test::*
-import cmd/kurt/autoload::*
+import cmd/kurt/autoload/source::*
+import cmd/kurt/autoload/models::*
+import cmd/kurt/autoload/controllers::*
+import cmd/kurt/autoload/jobs::*
+import cmd/kurt/autoload/entry::*
+import cmd/kurt/autoload/tests::*
 import databases/schema::{Table, introspect, to_json, parse, find}
 import testing/fixtures::{FixtureSet, read_fixture_sets}
 import cmd/kurt/exporter::{get_paths, output_file, local_links}

@@ -240,7 +240,8 @@ pub def agents_md(app : String) : String
   TXT
 end
 
-# Returns CLAUDE.md. Claude Code reads CLAUDE.md, not AGENTS.md; this line imports it.
+# Returns CLAUDE.md. Claude Code reads CLAUDE.md, not AGENTS.md; this line
+# imports it.
 pub def claude_md : String
   "@AGENTS.md\n"
 end

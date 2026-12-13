@@ -172,7 +172,7 @@ agents (Codex, Cursor, Copilot, Gemini CLI and others) read it from the
 project root on their own. Claude Code reads `CLAUDE.md`, which imports it.
 
 `kurt dev`, `kurt test` and `kurt build` turn these files into real iyi
-modules under `.kurt/build/` ([cmd/kurt/autoload.iyi](cmd/kurt/autoload.iyi)). That
+modules under `.kurt/build/` ([cmd/kurt/autoload/](cmd/kurt/autoload/source.iyi)). That
 directory is generated; never edit it.
 
 - **Models:** all of them go into one `app/models` module. Each gets
@@ -1421,7 +1421,7 @@ The model, fixture, authentication, jobs and storage tests pass on both SQLite a
 | `support/environment.iyi` | `KURT_ENV`, `DATABASE_URL` |
 | `support/inflector.iyi` | plural/singular, `underscore`, `camelize` |
 | `cmd/kurt/generators/` | the files `new` and `generate` write |
-| `cmd/kurt/autoload.iyi` | modules from the headerless application files |
+| `cmd/kurt/autoload/` | modules from the headerless application files |
 | `databases/schema.iyi` | `db/schema.json`: reading tables, SQL → iyi type mapping |
 | `cmd/kurt.iyi` | the CLI |
 

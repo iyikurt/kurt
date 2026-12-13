@@ -3,8 +3,8 @@
 # As in the other generators, each function returns a file's text. The command
 # decides where it goes, and a test can read it.
 #
-# The layout of an application. None of its .iyi files has a module header
-# or imports: `kurt` compiles them into modules (see cmd/kurt/autoload.iyi).
+# The layout of an application. None of its .iyi files has a module header or
+# imports: `kurt` compiles them into modules (see cmd/kurt/autoload/source.iyi).
 #
 #   config/application.iyi            runs at start: middleware, settings
 #   config/routes.iyi                 every route; generators add to it
@@ -86,7 +86,8 @@ pub def append_route(source : String, line : String) : String
   source.rstrip + "\n" + line + "\n"
 end
 
-# Returns app/controllers/application_controller.iyi. With *daisy*, `form_with`'s fields get daisyUI's classes.
+# Returns app/controllers/application_controller.iyi. With *daisy*,
+# `form_with`'s fields get daisyUI's classes.
 pub def application_controller(daisy : Bool = false) : String
   style = daisy ? "  # The classes form_with gives fields: daisyUI's input, select, btn...\n  form_style :daisyui\n" : ""
   <<-IYI
@@ -275,8 +276,9 @@ pub def seeds_file : String
   IYI
 end
 
-# Returns .gitignore. With Tailwind, public/assets/app.css is built from app/assets/tailwind/app.css
-# (`kurt dev` and `kurt build` build it), so it stays out of git.
+# Returns .gitignore. With Tailwind, public/assets/app.css is built from
+# app/assets/tailwind/app.css (`kurt dev` and `kurt build` build it), so it
+# stays out of git.
 pub def gitignore(daisy : Bool = false) : String
   "/.kurt/\n/db/*.sqlite3\n/db/*.sqlite3-*\n/bin/\n/lib/\n/dist/\n.env\n" + (daisy ? "/public/assets/app.css\n" : "")
 end

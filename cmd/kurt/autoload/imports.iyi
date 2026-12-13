@@ -1,0 +1,72 @@
+# Lists the imports each kind of module gets, since an application's files write
+# none. A library module that moves has to be moved here too.
+module cmd/kurt/autoload/imports
+
+import std/text
+
+# Returns the model modules an application's files name things from: `derive
+# model` and the macros above it, the errors, `Query` and `Transaction`. What
+# those expand to reaches the rest (casting, writes, passwords) through their
+# `pub import`s.
+pub def model_imports : Array(String)
+  ["import kurt/models/errors::*", "import kurt/models/transactions::*", "import kurt/models/querying::*",
+   "import kurt/models/validations::*", "import kurt/models/record::*", "import kurt/models/associations::*"]
+end
+
+# Returns the imports of app/models.iyi.
+pub def models_imports : Array(String)
+  ["import std/text", "import std/time::{Time}", "import std/regex::{Regex}"] + model_imports +
+    ["import kurt/models/authentication::*", "import kurt/storage/attachments::*", "import kurt/storage/attached::*", "import kurt/support/locale::{t}", "import app/locales"]
+end
+
+# Returns the imports of app/mailers.iyi.
+pub def mailers_imports : Array(String)
+  ["import std/text", "import std/time::{Time}", "import db/db/errors::{DBError}",
+   "import web/iyi_web/templates::{raw, content_for, yield_content}",
+   "import kurt/mailers/mailer::*", "import kurt/mailers/message::*", "import kurt/mailers/errors::*", "import kurt/views/helpers::*", "import kurt/support/locale::{t}"] + model_imports + ["import app/models::*"]
+end
+
+# Returns the imports of app/controllers.iyi.
+pub def controllers_imports : Array(String)
+  ["import std/text", "import std/time::{Time}", "import db/db/errors::{DBError}",
+   "import web/iyi_web/templates::{raw, content_for, yield_content}",
+   "import kurt/controllers/errors::*", "import kurt/controllers/controller::*", "import kurt/controllers/filters::*",
+   "import kurt/controllers/rendering::*", "import kurt/controllers/authentication::*", "import kurt/support/locale::{t, model_name}",
+   "import kurt/controllers/error_pages::{json_request?}", "import kurt/views/helpers::*"] + model_imports +
+    ["import kurt/models/authentication::*", "import kurt/models/authentication/rate_limit::{rate_limited?}", "import kurt/storage/attachments::*", "import kurt/storage/attached::*", "import app/models::*", "import app/mailers::*", "import app/jobs::*"]
+end
+
+# Returns the imports of app/jobs.iyi.
+pub def jobs_imports : Array(String)
+  ["import std/text", "import std/time::{Time}", "import db/db/errors::{DBError}", "import kurt/jobs/job::*", "import kurt/jobs/queue::*", "import kurt/jobs/worker::*", "import kurt/support/locale::{t}"] + model_imports +
+    ["import kurt/storage/attachments::*", "import kurt/storage/attached::*", "import kurt/mailers/message::{perform_delivery}", "import app/models::*", "import app/mailers::*"]
+end
+
+# Returns the imports of app/routes.iyi.
+pub def routes_imports : Array(String)
+  ["import web/iyi_web/router::{Router}", "import kurt/controllers/routing::*",
+   "import kurt/controllers/authentication::{authentication_for}", "import kurt/controllers/error_pages::{install_error_pages}",
+   "import kurt/storage/routes::{install_file_routes}", "import app/controllers::*"]
+end
+
+# Returns the imports of the entry.
+pub def entry_imports : Array(String)
+  ["import std/time::{Time}", "import kurt/controllers/error_pages::{live_reload?}", "import kurt/controllers/routing::{routes_table}",
+   "import web/iyi_web/dsl::*", "import web/iyi_web/session::{SessionHandler}",
+   "import web/iyi_web/csrf::{CSRFHandler}", "import web/iyi_web/override::{OverrideMethodHandler}",
+   "import web/iyi_web/security_headers::{SecurityHeadersHandler}", "import web/iyi_web/request_id::{RequestIdHandler}",
+   "import web/iyi_web/config::{config}", "import kurt/support/locale::{set_locale}",
+   "import kurt/databases/release::{run_database_command}", "import kurt/support/environment::{session_secret, production?}",
+   "import kurt/jobs/worker::{in_server?, stop_workers}", "import app/jobs::{work_jobs}",
+   "import app/routes::*"]
+end
+
+# Returns the imports of a test.
+pub def test_imports : Array(String)
+  ["import std/text", "import std/time::{Time}", "import web/iyi_web/router::{RouteHandler}",
+   "import web/iyi_web/harness::{http_request, form_request, routes, status_line, http_header, http_body}", "import kurt/testing/requests::{dispatch}", "import web/iyi_web/handler::{chain}", "import web/iyi_web/session::{SessionHandler}"] + model_imports +
+    ["import kurt/controllers/authentication::{sign_in, sign_out}", "import app/models::*", "import app/routes::*",
+     "import kurt/mailers/message::{deliveries, clear_deliveries, Message}", "import app/mailers::*",
+     "import kurt/jobs/queue::{enqueued_jobs, failed_jobs, clear_jobs, make_jobs_due}", "import app/jobs::*",
+     "import app/fixtures::*"]
+end

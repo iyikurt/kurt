@@ -1,0 +1,158 @@
+# Writes app/models.iyi: every model, with a `property` per column of its table
+# in db/schema.json and `derive model`.
+module cmd/kurt/autoload/models
+
+import std/text
+import databases/schema::{Table, find}
+import support/inflector::{pluralize, underscore}
+import cmd/kurt/autoload/imports::{models_imports}
+import cmd/kurt/autoload/source::{Source, split_imports, publish, pragma, piece, header}
+
+# Returns app/models.iyi, every model in one module.
+pub def models_module(sources : Array(Source), tables : Array(Table) = [] of Table, schema_path : String = "db/schema.json") : String
+  header("app/models", models_imports, sources) + sources.map { |source| piece(source, model_lines(source, tables, schema_path)) }.join
+end
+
+# Returns a model file's lines: `class Post < ApplicationRecord` is `pub class
+# Post`, with a `property` for each column of its table that the class does not
+# declare itself (id aside: `derive model` writes it), and `derive model` as the
+# class's last line, below the fields and the relations it reads. A class that
+# writes its own `derive` keeps it.
+pub def model_lines(source : Source, tables : Array(Table) = [] of Table, schema_path : String = "db/schema.json") : Array(String)
+  _, lines = split_imports(source.text)
+  out = [] of String
+  in_model = false
+  derived = false
+  resync = false
+  annotated = nil
+  lines.each_with_index do |line, index|
+    prefix = resync ? pragma(source.path, index + 1) : ""
+    resync = false
+    if name = table_annotation(line)
+      annotated = name
+    end
+    if klass = model_class(line)
+      out << prefix + "pub class " + klass
+      in_model = true
+      derived = false
+      table = find(tables, annotated || pluralize(underscore(klass)))
+      annotated = nil
+      if table
+        own = declared_fields(lines, index)
+        first = true
+        table.columns.each do |column|
+          next if column.name == "id" || column.type.empty? || own.includes?(column.name)
+          out << (first ? pragma(schema_path, 1) : "") + "  property " + column.name + " : " + column.type
+          first = false
+          resync = true
+        end
+      end
+      next
+    end
+    if in_model
+      derived = true if line.strip.starts_with?("derive ")
+      if line.rstrip == "end"
+        in_model = false
+        unless derived
+          out << prefix + "  derive model"
+          out << pragma(source.path, index + 1) + line
+          next
+        end
+      end
+    end
+    out << prefix + publish(line)
+  end
+  out
+end
+
+# Returns each model a file declares, with the table it maps to: the plural of
+# its name, underscored, unless `@[Table(...)]` above it says otherwise.
+pub def model_tables(text : String) : Array(Tuple(String, String))
+  found = [] of Tuple(String, String)
+  annotated = nil
+  text.lines.each do |line|
+    if name = table_annotation(line)
+      annotated = name
+    elsif klass = model_class(line)
+      found << {klass, annotated || pluralize(underscore(klass))}
+      annotated = nil
+    elsif !line.strip.empty? && !line.strip.starts_with?("#")
+      annotated = nil
+    end
+  end
+  found
+end
+
+# Returns the models whose table db/schema.json does not have: they get no
+# fields, and the build says why before iyi fails on them.
+pub def missing_tables(sources : Array(Source), tables : Array(Table)) : Array(String)
+  missing = [] of String
+  sources.each do |source|
+    model_tables(source.text).each do |pair|
+      missing << pair[0] + " (table " + pair[1] + ")" if find(tables, pair[1]).nil?
+    end
+  end
+  missing
+end
+
+# Returns a model file with a comment on top that lists its table's columns.
+# The fields are declared from the schema, so this is where a reader sees them.
+# `kurt db:migrate` rewrites it; nothing compiles it.
+pub def annotate(text : String, tables : Array(Table)) : String
+  lines = text.lines
+  # The old comment goes first.
+  if !lines.empty? && lines[0].starts_with?(ANNOTATION)
+    cut = 0
+    while cut < lines.size && lines[cut].starts_with?("#")
+      cut += 1
+    end
+    lines = lines[cut, lines.size - cut]
+  end
+  body = lines.join("\n") + (text.ends_with?("\n") ? "\n" : "")
+  block = ""
+  model_tables(body).each do |pair|
+    table = find(tables, pair[1])
+    next if table.nil?
+    width = 0
+    table.columns.each { |c| width = c.name.size if c.name.size > width }
+    block += ANNOTATION + pair[1] + " (db/schema.json, kept up to date by `kurt db:migrate`):\n"
+    table.columns.each do |c|
+      block += "#   " + c.name.ljust(width) + "  " + (c.type.empty? ? c.sql + " (not mapped)" : c.type) + "\n"
+    end
+  end
+  block + body
+end
+
+ANNOTATION = "# Columns of "
+
+# The name of the class a `class X < ApplicationRecord` line declares, or nil.
+def model_class(line : String) : String?
+  return nil unless line.starts_with?("class ") && line.includes?("<")
+  cut = line.index("<").as(Int32)
+  return nil unless line[cut + 1, line.size - cut - 1].strip == "ApplicationRecord"
+  line[6, cut - 6].strip
+end
+
+# `@[Table("people")]` -> "people".
+def table_annotation(line : String) : String?
+  stripped = line.strip
+  return nil unless stripped.starts_with?("@[Table(\"") && stripped.ends_with?("\")]")
+  stripped[9, stripped.size - 12]
+end
+
+# The fields a class body declares itself: `property x`, `getter x`.
+def declared_fields(lines : Array(String), from : Int32) : Array(String)
+  names = [] of String
+  index = from + 1
+  while index < lines.size && lines[index].rstrip != "end"
+    stripped = lines[index].strip
+    ["property ", "getter ", "property? ", "getter? "].each do |keyword|
+      if stripped.starts_with?(keyword)
+        rest = stripped[keyword.size, stripped.size - keyword.size]
+        names << rest.split(" ")[0].split(":")[0].strip
+      end
+    end
+    index += 1
+  end
+  names
+end
