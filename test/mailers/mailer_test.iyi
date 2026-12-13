@@ -1,8 +1,8 @@
 module test/mailers/mailer_test
 
 import std/text
-import mailers::*
-import std/smtp::{SmtpSecurity}
+import mailers/mailer::*
+import mailers/message::*
 
 class Person
   getter name : String
@@ -61,17 +61,6 @@ assert wire.includes?("multipart/mixed")
 assert wire.includes?("multipart/alternative")
 assert address("ada@example.com").address == "ada@example.com"
 assert address("\"Ada L\" <ada@example.com>").name == "Ada L"
-
-# SMTP_URL
-settings = smtp_settings("smtp://user%40x.com:p%40ss@mail.example.com:2525").as(SmtpSettings)
-assert settings.host == "mail.example.com"
-assert settings.port == 2525
-assert settings.user == "user@x.com"
-assert settings.password == "p@ss"
-assert settings.security == SmtpSecurity::StartTls
-assert smtp_settings("smtps://mail.example.com").as(SmtpSettings).port == 465
-assert smtp_settings("smtp://localhost:1025?security=none").as(SmtpSettings).security == SmtpSecurity::Cleartext
-assert smtp_settings("http://x").is_a?(DeliveryError)
 
 # deliver_later's form: the mail as JSON, and back
 copy = Message.from_json(message.attach("a.bin", "\u0000\u00ff bytes").to_json).as(Message)

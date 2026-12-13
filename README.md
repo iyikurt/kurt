@@ -1403,7 +1403,11 @@ The model, fixture, authentication, jobs and storage tests pass on both SQLite a
 | `jobs/arguments.iyi` | a job's arguments to JSON and back |
 | `jobs/queue.iyi` | the `kurt_jobs` table: enqueue, claim, retry |
 | `jobs/worker.iyi` | the loop that runs jobs |
-| `mailers.iyi`, `mail_views.iyi` | mailers, `deliveries`, SMTP; the program that finds a mail's views at compile time |
+| `mailers/mailer.iyi` | `Mailer`: `mail`, `default from:`, `app_url` |
+| `mailers/message.iyi` | `Message`: `deliver_now`, `deliver_later`; `deliveries` |
+| `mailers/smtp.iyi` | SMTP_URL, sending over SMTP |
+| `mailers/errors.iyi` | `DeliveryError` |
+| `mailers/view_finder.iyi` | the program that finds a mail's views at compile time |
 | `support/json_writer.iyi` | the JSON that `json(data)` writes |
 | `support/locale.iyi` | `t`, `set_locale`, Kurt's English messages |
 | `cmd/kurt/locales.iyi` | reads `config/locales/*.yml` into the build |

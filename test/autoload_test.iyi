@@ -46,7 +46,7 @@ app_mailer = Source.new("/app/mailers/application_mailer.iyi", "class Applicatio
 user_mailer = Source.new("/app/mailers/user_mailer.iyi", "class UserMailer < ApplicationMailer\n  def welcome(user : User)\n    @user = user\n  end\nend\n")
 mailers = mailers_module([user_mailer, app_mailer], ["User"])
 assert mailers.includes?("module app/mailers\n")
-assert mailers.includes?("import kurt/mailers::*\n")
+assert mailers.includes?("import kurt/mailers/mailer::*\n")
 assert mailers.index("ApplicationMailer < Mailer").as(Int32) < mailers.index("UserMailer <").as(Int32)
 assert mailers.includes?("  @user : User = User.new")
 assert controllers.includes?("import app/mailers::*\n")

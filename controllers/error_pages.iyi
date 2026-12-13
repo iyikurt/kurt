@@ -10,7 +10,7 @@ import web/iyi_web/context::{Context}
 import web/iyi_web/router::{Router}
 import web/iyi_web/log::{StdoutLogger}
 import models/errors::{NotFound, Invalid}
-import mailers::{DeliveryError}
+import mailers/errors::{DeliveryError}
 import databases/datasource::{database}
 import controllers/errors::{Unauthorized, Forbidden, TooManyRequests}
 import support/json_writer

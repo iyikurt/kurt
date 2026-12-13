@@ -1,0 +1,91 @@
+# Sends a mail to the server SMTP_URL names.
+#
+#   smtp://user:password@host:587        STARTTLS
+#   smtps://user:password@host:465       TLS from the first byte
+#   smtp://host:1025?security=none       neither, for a local catcher
+#
+# mailers/message.iyi calls this; applications set SMTP_URL.
+module mailers/smtp
+
+import std/text
+import std/mail::{Mail}
+import std/smtp::{SmtpClient, SmtpError, SmtpSecurity}
+import std/uri::{URI}
+import mailers/errors::{DeliveryError}
+
+# The parts of an SMTP_URL: host, port, security, user, password.
+pub class SmtpSettings
+  getter host : String
+  getter port : Int32
+  getter security : SmtpSecurity
+  getter user : String?
+  getter password : String?
+
+  def initialize(@host : String, @port : Int32, @security : SmtpSecurity, @user : String?, @password : String?)
+  end
+end
+
+# Returns the parts of an SMTP_URL, its user and password percent-decoded.
+pub def smtp_settings(url : String) : SmtpSettings | DeliveryError
+  scheme_end = url.index("://")
+  return DeliveryError.new("SMTP_URL is not smtp://... or smtps://...") if scheme_end.nil?
+  scheme = url[0, scheme_end]
+  return DeliveryError.new("SMTP_URL is not smtp://... or smtps://...") unless scheme == "smtp" || scheme == "smtps"
+  rest = url[scheme_end + 3, url.size - scheme_end - 3]
+  query = ""
+  if q = rest.index('?')
+    query = rest[q + 1, rest.size - q - 1]
+    rest = rest[0, q]
+  end
+  rest = rest.rstrip("/")
+  user = nil
+  password = nil
+  if at = rest.rindex('@')
+    credentials = rest[0, at]
+    rest = rest[at + 1, rest.size - at - 1]
+    if colon = credentials.index(':')
+      user = percent_decode(credentials[0, colon])
+      password = percent_decode(credentials[colon + 1, credentials.size - colon - 1])
+    else
+      user = percent_decode(credentials)
+    end
+  end
+  host = rest
+  port = scheme == "smtps" ? 465 : 587
+  if colon = rest.rindex(':')
+    host = rest[0, colon]
+    port = rest[colon + 1, rest.size - colon - 1].to_i? || return DeliveryError.new("SMTP_URL's port is not a number")
+  end
+  return DeliveryError.new("SMTP_URL names no host") if host.empty?
+  security = scheme == "smtps" ? SmtpSecurity::Tls : SmtpSecurity::StartTls
+  query.split("&").each do |pair|
+    security = SmtpSecurity::Cleartext if pair == "security=none"
+  end
+  SmtpSettings.new(host, port, security, user, password)
+end
+
+def percent_decode(text : String) : String
+  URI.decode?(text) || text
+end
+
+# Sends *mail* to the server of *url*. Returns nil when it is sent.
+pub def send_smtp(mail : Mail::Message, url : String) : DeliveryError?
+  settings = case found = smtp_settings(url)
+             in SmtpSettings  then found
+             in DeliveryError then return found
+             end
+  client = case opened = SmtpClient.connect(settings.host, settings.port, settings.security)
+           in SmtpClient then opened
+           in SmtpError  then return DeliveryError.new(opened.message)
+           end
+  if (user = settings.user) && (password = settings.password)
+    client.cleartext_auth = true if settings.security == SmtpSecurity::Cleartext
+    if failure = client.auth(user, password)
+      client.close
+      return DeliveryError.new(failure.message)
+    end
+  end
+  failure = client.send(mail)
+  client.quit
+  failure ? DeliveryError.new(failure.message) : nil
+end

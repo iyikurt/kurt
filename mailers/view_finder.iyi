@@ -1,0 +1,55 @@
+# Writes the iyi code that renders a mail's views.
+#
+#   view_finder CALLER KIND VIEW LAYOUT
+#
+# `mail` (mailers/mailer.iyi) runs this program at compile time, once for the
+# text (KIND "text") and once for the HTML ("html"). It prints the code that
+# renders `VIEW.KIND.eiy`, inside `LAYOUT.KIND.eiy` when that exists and LAYOUT
+# is not empty. A relative VIEW or LAYOUT is beside CALLER, the mailer's file
+# (`../views/user_mailer/welcome`). A part with no view is `nil`. A mail with
+# neither view is refused, with the paths it looked for.
+#
+# It is a program because a macro's own `file_exists?` may only look inside
+# Kurt's package. `run` finds it beside mailer.iyi, so the two move together.
+module kurt_view_finder
+
+import std/text
+import std/file
+
+def quote(text : String) : String
+  "\"" + text.gsub("\\", "\\\\").gsub("\"", "\\\"").gsub("#", "\\#") + "\""
+end
+
+args = Program.args
+raise "usage: view_finder CALLER KIND VIEW LAYOUT, not #{args.size} arguments" unless args.size == 4
+caller, kind, view, layout = args[0], args[1], args[2], args[3]
+dir = File.dirname(caller)
+
+def located(path : String, dir : String) : String
+  path.starts_with?("/") ? path : dir + "/" + path
+end
+
+view_path = view + "." + kind + ".eiy"
+layout_path = layout + "." + kind + ".eiy"
+has_view = File.exists?(located(view_path, dir))
+has_layout = !layout.empty? && File.exists?(located(layout_path, dir))
+
+if kind == "html" && !has_view && !File.exists?(located(view + ".text.eiy", dir))
+  raise "mail: no " + view + ".text.eiy or .html.eiy for " + caller
+end
+
+if !has_view
+  print "nil"
+elsif kind == "html"
+  if has_layout
+    print "::IyiWeb::Templates.render(" + quote(view_path) + ", " + quote(layout_path) + ")"
+  else
+    print "::IyiWeb::Templates.render(" + quote(view_path) + ")"
+  end
+else
+  code = "begin\n  __kurt_mail_text = ::Kurt::Mailers::Mailer::TextBuffer.new\n  ::Std::Eiy::Eiy.embed(" + quote(view_path) + ", __kurt_mail_text)\n"
+  if has_layout
+    code += "  content = __kurt_mail_text.to_s\n  __kurt_mail_text = ::Kurt::Mailers::Mailer::TextBuffer.new\n  ::Std::Eiy::Eiy.embed(" + quote(layout_path) + ", __kurt_mail_text)\n"
+  end
+  print code + "  __kurt_mail_text.to_s\nend"
+end

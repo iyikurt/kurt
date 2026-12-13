@@ -1,0 +1,18 @@
+# The error a mail that was not sent returns.
+module mailers/errors
+
+import std/text
+
+# Why a mail was not sent: the server's reason, or no server set up.
+pub class DeliveryError
+  getter message : String
+
+  def initialize(@message : String)
+  end
+end
+
+impl Error for DeliveryError
+  def message : String
+    @message
+  end
+end

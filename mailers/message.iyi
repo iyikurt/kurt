@@ -1,0 +1,318 @@
+# A mail, and where it goes when it is sent.
+#
+#   message = UserMailer.welcome(user)
+#   message.attach("terms.pdf", data).deliver_now!   # Message | DeliveryError
+#   message.deliver_later(wait: 600)!                # the job's id
+#   deliveries.last.subject                          # in a test
+#
+# Where mail goes depends on the environment:
+#
+# * `SMTP_URL` set: to that server. `smtp://user:password@host:587` speaks
+#   STARTTLS, `smtps://...:465` TLS from the first byte, and
+#   `smtp://host:1025?security=none` neither (a local catcher).
+# * otherwise, in test: kept in `deliveries`, for a test to read;
+# * otherwise, in development: written to the log and kept in `deliveries`;
+# * otherwise, in production: refused with a DeliveryError, so a missing
+#   setting is not a silent loss.
+#
+module mailers/message
+
+import std/text
+import std/time::{Time}
+import std/mutex::{Mutex}
+import std/random::{Random}
+import std/mail::{Mail}
+import std/base64::{Base64}
+import std/json::{JSON, Any}
+import db/db/errors::{DBError}
+import support/environment::{env}
+import support/json_writer
+import jobs/queue::{enqueue}
+import mailers/errors::{DeliveryError}
+import mailers/smtp::{send_smtp}
+
+# A file sent with a mail.
+pub class MailAttachment
+  getter filename : String
+  getter data : String
+  getter content_type : String?
+
+  def initialize(@filename : String, @data : String, @content_type : String? = nil)
+  end
+end
+
+# A mail, built by a mailer method and not sent yet: `deliver_now` sends it.
+# It does not change once built, so a test can keep it.
+pub class Message
+  getter to : Array(String)
+  getter cc : Array(String)
+  getter bcc : Array(String)
+  getter from : String
+  getter reply_to : String?
+  getter subject : String
+  getter text : String?
+  getter html : String?
+  getter attachments : Array(MailAttachment)
+  # Which mailer and method made it: "UserMailer#welcome".
+  getter mailer : String
+
+  def initialize(@to : Array(String), @from : String, @subject : String, @text : String?, @html : String?,
+                 @cc : Array(String) = [] of String, @bcc : Array(String) = [] of String, @reply_to : String? = nil,
+                 @attachments : Array(MailAttachment) = [] of MailAttachment, @mailer : String = "")
+  end
+
+  # Returns the same mail with a file attached.
+  def attach(filename : String, data : String, content_type : String? = nil) : Message
+    files = @attachments.dup
+    files << MailAttachment.new(filename, data, content_type)
+    Message.new(@to, @from, @subject, @text, @html, @cc, @bcc, @reply_to, files, @mailer)
+  end
+
+  # Returns the text, or the HTML when there is no text.
+  def body : String
+    @text || @html || ""
+  end
+
+  # Sends it now, where the environment sends mail (see the top of this file).
+  # Returns the message, or why it could not be sent.
+  def deliver_now : Message | DeliveryError
+    ::Kurt::Mailers::Message.deliver(self)
+  end
+
+  # Sends it from a background job (jobs/queue.iyi), *wait* seconds from now,
+  # and returns the job's id. The mail is rendered now and kept in the queue.
+  def deliver_later(wait : Int32 = 0) : Int64 | DBError
+    enqueue("Kurt::Mail", to_json, "mailers", wait)
+  end
+
+  # Returns the mail as the queue keeps it, an attachment's bytes in base64.
+  def to_json : String
+    w = ->(value : String) { ::Kurt::Support::JsonWriter.generate(value) }
+    list = ->(values : Array(String)) { "[" + values.map { |v| ::Kurt::Support::JsonWriter.generate(v) }.join(",") + "]" }
+    maybe = ->(value : String?) { value ? ::Kurt::Support::JsonWriter.generate(value) : "null" }
+    files = @attachments.map do |file|
+      "{\"filename\":" + w.call(file.filename) + ",\"data\":" + w.call(Base64.encode(file.data)) + ",\"content_type\":" + maybe.call(file.content_type) + "}"
+    end
+    "{\"to\":" + list.call(@to) + ",\"cc\":" + list.call(@cc) + ",\"bcc\":" + list.call(@bcc) + ",\"from\":" + w.call(@from) +
+      ",\"reply_to\":" + maybe.call(@reply_to) + ",\"subject\":" + w.call(@subject) + ",\"text\":" + maybe.call(@text) +
+      ",\"html\":" + maybe.call(@html) + ",\"mailer\":" + w.call(@mailer) + ",\"attachments\":[" + files.join(",") + "]}"
+  end
+
+  # Returns the mail `to_json` wrote, or nil when the text is not one.
+  def self.from_json(text : String) : Message?
+    data = JSON.parse?(text)
+    return nil if data.nil?
+    files = [] of MailAttachment
+    ::Kurt::Mailers::Message.json_list(data, "attachments").each do |file|
+      name = ::Kurt::Mailers::Message.json_text(file, "filename")
+      encoded = ::Kurt::Mailers::Message.json_text(file, "data")
+      next if name.nil? || encoded.nil?
+      decoded = Base64.decode?(encoded)
+      next unless decoded.is_a?(String)
+      files << MailAttachment.new(name, decoded, ::Kurt::Mailers::Message.json_text(file, "content_type"))
+    end
+    Message.new(::Kurt::Mailers::Message.json_strings(data, "to"), ::Kurt::Mailers::Message.json_text(data, "from") || "", ::Kurt::Mailers::Message.json_text(data, "subject") || "",
+      ::Kurt::Mailers::Message.json_text(data, "text"), ::Kurt::Mailers::Message.json_text(data, "html"),
+      ::Kurt::Mailers::Message.json_strings(data, "cc"), ::Kurt::Mailers::Message.json_strings(data, "bcc"), ::Kurt::Mailers::Message.json_text(data, "reply_to"), files,
+      ::Kurt::Mailers::Message.json_text(data, "mailer") || "")
+  end
+
+  # Returns the mail as std/mail writes it: the headers, the text and HTML as
+  # multipart/alternative, the attachments.
+  def to_mail : Mail::Message
+    message = Mail::Message.new
+    sender = ::Kurt::Mailers::Message.address(@from)
+    message.from = sender
+    @to.each { |a| message.to << ::Kurt::Mailers::Message.address(a) }
+    @cc.each { |a| message.cc << ::Kurt::Mailers::Message.address(a) }
+    @bcc.each { |a| message.bcc << ::Kurt::Mailers::Message.address(a) }
+    if reply = @reply_to
+      message.reply_to << ::Kurt::Mailers::Message.address(reply)
+    end
+    message.subject = @subject
+    message.date = Mail.date(Time.utc.to_unix, 0)
+    domain = sender.domain
+    message.message_id = "<" + Random::Secure.hex(12) + "@" + (domain.empty? ? "localhost" : domain) + ">"
+    if body = @text
+      message.text = body
+    end
+    if body = @html
+      message.html = body
+    end
+    @attachments.each { |file| message.attach(file.filename, file.data, file.content_type) }
+    message
+  end
+end
+
+# Returns the list under *key*, empty when there is none. `from_json` reads a
+# mail with these three.
+pub def json_list(data : Any, key : String) : Array(Any)
+  if found = data[key]?
+    found.as_a? || [] of Any
+  else
+    [] of Any
+  end
+end
+
+# Returns the text under *key*, or nil.
+pub def json_text(data : Any, key : String) : String?
+  if found = data[key]?
+    found.as_s?
+  else
+    nil
+  end
+end
+
+# Returns the texts in the list under *key*.
+pub def json_strings(data : Any, key : String) : Array(String)
+  list = [] of String
+  json_list(data, key).each do |item|
+    if text = item.as_s?
+      list << text
+    end
+  end
+  list
+end
+
+# Sends the mail `deliver_later` enqueued. Returns nil, or why it was not sent.
+# Generated code calls this; applications do not.
+pub def perform_delivery(arguments : String) : String?
+  message = Message.from_json(arguments)
+  return "not a mail: " + arguments[0, 80] if message.nil?
+  sent = deliver(message)
+  sent.is_a?(DeliveryError) ? sent.message : nil
+end
+
+# Returns the address in "Ada <ada@example.com>" or "ada@example.com".
+pub def address(text : String) : Mail::Address
+  stripped = text.strip
+  if (open = stripped.index('<')) && stripped.ends_with?(">")
+    name = stripped[0, open].strip
+    name = name[1, name.size - 2] if name.size >= 2 && name.starts_with?("\"") && name.ends_with?("\"")
+    Mail::Address.new(stripped[open + 1, stripped.size - open - 2].strip, name)
+  else
+    Mail::Address.new(stripped)
+  end
+end
+
+# A delivered mail as the deliveries keep it: unchangeable, so it can be
+# shared between the server's threads. Each one points at the one
+# delivered before it.
+pub class Sent
+  getter to : String
+  getter cc : String
+  getter bcc : String
+  getter from : String
+  getter reply_to : String?
+  getter subject : String
+  getter text : String?
+  getter html : String?
+  getter mailer : String
+  getter files : SentFile?
+  getter previous : Sent?
+
+  def initialize(@to : String, @cc : String, @bcc : String, @from : String, @reply_to : String?, @subject : String,
+                 @text : String?, @html : String?, @mailer : String, @files : SentFile?, @previous : Sent?)
+  end
+
+  def self.of(message : Message) : Sent
+    files = nil
+    message.attachments.reversed.each { |file| files = SentFile.new(file.filename, file.data, file.content_type, files) }
+    Sent.new(message.to.join("\n"), message.cc.join("\n"), message.bcc.join("\n"), message.from, message.reply_to,
+      message.subject, message.text, message.html, message.mailer, files, nil)
+  end
+
+  def after(head : Sent?) : Sent
+    Sent.new(@to, @cc, @bcc, @from, @reply_to, @subject, @text, @html, @mailer, @files, head)
+  end
+
+  def to_message : Message
+    attachments = [] of MailAttachment
+    file = @files
+    while current = file
+      attachments << MailAttachment.new(current.filename, current.data, current.content_type)
+      file = current.next_file
+    end
+    Message.new(split(@to), @from, @subject, @text, @html, split(@cc), split(@bcc), @reply_to, attachments, @mailer)
+  end
+
+  def split(joined : String) : Array(String)
+    joined.empty? ? [] of String : joined.split("\n")
+  end
+end
+
+# A file of a `Sent`. Each one points at the next.
+pub class SentFile
+  getter filename : String
+  getter data : String
+  getter content_type : String?
+  getter next_file : SentFile?
+
+  def initialize(@filename : String, @data : String, @content_type : String?, @next_file : SentFile?)
+  end
+end
+
+# Mail sent in test and development, the last one first.
+DELIVERIES = Mutex.new { nil.as(Sent?) }
+
+# Returns the mail delivered without a server, oldest first. In test that is
+# every mail.
+pub def deliveries : Array(Message)
+  head = case found = DELIVERIES.get { |last| last }
+         in Sent, Nil then found
+         in Cancelled then nil
+         end
+  list = [] of Message
+  while current = head
+    list.unshift(current.to_message)
+    head = current.previous
+  end
+  list
+end
+
+# Forgets the deliveries, so a test starts from none.
+pub def clear_deliveries : Nil
+  DELIVERIES.update { |_| nil.as(Sent?) }
+  nil
+end
+
+def keep(message : Message) : Nil
+  entry = Sent.of(message)
+  DELIVERIES.update { |head| entry.after(head).as(Sent?) }
+  nil
+end
+
+# Returns where `deliver_now` sends mail: "smtp", "test", "log" or "none".
+pub def delivery_method : String
+  url = Program.env("SMTP_URL") || ""
+  return "smtp" unless url.empty?
+  case env
+  when "test"       then "test"
+  when "production" then "none"
+  else                   "log"
+  end
+end
+
+# Sends *message*, which is what `deliver_now` does.
+pub def deliver(message : Message) : Message | DeliveryError
+  case delivery_method
+  when "smtp"
+    if failure = send_smtp(message.to_mail, Program.env("SMTP_URL") || "")
+      return failure
+    end
+  when "test"
+    keep(message)
+  when "log"
+    keep(message)
+    STDOUT.puts log_entry(message)
+  else
+    return DeliveryError.new("no SMTP_URL: mail cannot be sent in production (" + message.mailer + " to " + message.to.join(", ") + ")")
+  end
+  message
+end
+
+# Returns what development's log shows of a mail.
+pub def log_entry(message : Message) : String
+  head = "[mail] " + message.mailer + " to " + message.to.join(", ") + ": " + message.subject
+  head + "\n" + (message.text || message.html || "").lines.map { |line| "  | " + line }.join("\n")
+end

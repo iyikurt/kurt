@@ -1,0 +1,121 @@
+# Builds mail: a class per kind of mail, a method per mail, and its text and
+# HTML from templates.
+#
+#   # app/mailers/user_mailer.iyi
+#   class UserMailer < ApplicationMailer
+#     def welcome(user : User)
+#       @user = user
+#       mail to: user.email, subject: "Welcome"
+#     end
+#   end
+#
+#   # app/views/user_mailer/welcome.text.eiy and welcome.html.eiy
+#   Hello <%= @user.name %>!
+#
+#   UserMailer.welcome(user).deliver_now!          # Message | DeliveryError
+#
+# `mail` renders `app/views/<mailer>/<method>.text.eiy` and `.html.eiy`, the
+# ones that exist (at least one must), inside `layouts/mailer.text.eiy` and
+# `layouts/mailer.html.eiy` when those exist. The HTML is escaped as a page
+# is; the text is not, since it is not HTML. Each public method a mailer
+# defines is also a class method (`UserMailer.welcome(user)`).
+#
+# `MAIL_FROM` is the sender when the mailer names none. Where a mail goes
+# depends on the environment: see mailers/message.iyi.
+module mailers/mailer
+
+import std/text
+
+# What `mail` expands to names these.
+pub import std/eiy
+pub import web/iyi_web/templates
+pub import mailers/errors
+pub import mailers/message
+
+# Returns where the application is, for the links a mail carries: APP_URL, or
+# http://localhost:3000.
+pub def app_url : String
+  url = Program.env("APP_URL") || ""
+  url.empty? ? "http://localhost:3000" : url.rstrip("/")
+end
+
+# The text a template printed, for the text part: std/eiy's, which does
+# not escape, since a text mail is not HTML.
+pub class TextBuffer
+  @parts : Array(String)
+
+  def initialize
+    @parts = [] of String
+  end
+
+  def print(text : String) : Nil
+    @parts << text
+  end
+
+  def to_s : String
+    @parts.join
+  end
+end
+
+# The parent of every mailer: ApplicationMailer < Mailer.
+pub class Mailer
+  # Returns who mail is from unless `mail` says: `default from: "..."` in the
+  # mailer, or MAIL_FROM, or a placeholder.
+  def default_from : String
+    Program.env("MAIL_FROM") || "from@example.com"
+  end
+
+  # `default from: "Blog <noreply@blog.example>"`.
+  macro default(from)
+    def default_from : String
+      {{ from }}
+    end
+  end
+
+  # Each public method a mailer writes is a class method too:
+  # `UserMailer.welcome(user)` is `UserMailer.new.welcome(user)`.
+  macro inherited
+    macro finished
+      \{% for m in @type.methods %}
+        \{% unless m.name.starts_with?("_") || m.visibility != :public || m.name == "default_from" || m.name.ends_with?("=") %}
+          def self.\{{ m.name }}(\{{ m.args.splat }}) : ::Kurt::Mailers::Message::Message
+            new.\{{ m.name }}(\{% for a in m.args %}\{{ a.name }}, \{% end %})
+          end
+        \{% end %}
+      \{% end %}
+    end
+  end
+
+  # Returns the mail a mailer method builds: its addresses and subject, its
+  # text and HTML from `app/views/<mailer>/<method>.text.eiy` and `.html.eiy`.
+  #
+  # - `to:`, `cc:`, `bcc:` take one address or an array.
+  # - `template:` names another view of the same mailer.
+  # - `layout: false` renders without `layouts/mailer.*`.
+  # - `views:` is the view's path without `.text.eiy` / `.html.eiy`, and
+  #   `layout_path:` the layout's, for a mailer whose views are elsewhere.
+  macro mail(to, subject, from = nil, cc = nil, bcc = nil, reply_to = nil, template = nil, layout = "mailer", views = nil, layout_path = nil)
+    {% caller = @caller.first.filename || "" %}
+    {% folder = @type.name.split("::").last.underscore %}
+    {% view = views ? views : "../views/" + folder + "/" + (template ? template.id.stringify : @def.name.stringify) %}
+    {% frame = layout == false ? "" : (layout_path ? layout_path : "../views/layouts/" + layout.id.stringify) %}
+    ::Kurt::Mailers::Message::Message.new(::Kurt::Mailers::Mailer.list({{ to }}), ({{ from }} || default_from), {{ subject }},
+      ({{ run("./view_finder", caller, "text", view, frame) }}),
+      ({{ run("./view_finder", caller, "html", view, frame) }}),
+      ::Kurt::Mailers::Mailer.list({{ cc }}), ::Kurt::Mailers::Mailer.list({{ bcc }}), {{ reply_to }}, [] of ::Kurt::Mailers::Message::MailAttachment,
+      {{ @type.name.split("::").last + "#" + @def.name.stringify }})
+  end
+end
+
+# Returns an address, an array of them or nil as an array.
+pub def list(value : String) : Array(String)
+  [value]
+end
+
+pub def list(value : Array(String)) : Array(String)
+  value
+end
+
+pub def list(value : Nil) : Array(String)
+  [] of String
+end
