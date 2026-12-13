@@ -1,4 +1,4 @@
-module test/version_check_test
+module test/cmd/kurt/version_check_test
 
 import std/text
 import cmd/kurt/version_check::*

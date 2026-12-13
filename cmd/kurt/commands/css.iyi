@@ -1,0 +1,21 @@
+# Runs `kurt css:install` and `kurt css:build`.
+module cmd/kurt/commands/css
+
+import std/text
+import cmd/kurt/application::{require_app}
+import cmd/kurt/console::{fail, say}
+import cmd/kurt/tailwind::*
+
+# Runs `kurt css:install` and `kurt css:build [--minify]`.
+pub def cmd_css(command : String, args : Array(String)) : Nil
+  require_app(same_kurt: false)
+  fail("this application has no " + CSS_INPUT + " (it was made with --css none)") unless tailwind_app?
+  if command == "css:install"
+    fail("could not install the Tailwind CLI") if ensure_tailwind.nil?
+    fail("could not install daisyUI") unless ensure_daisyui
+    puts "kurt: Tailwind CSS v" + TAILWIND_VERSION + " and daisyUI v" + DAISYUI_VERSION + " are ready"
+  else
+    fail("the CSS did not build") unless build_css(args.includes?("--minify"))
+    say("build", CSS_OUTPUT)
+  end
+end

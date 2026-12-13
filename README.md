@@ -1423,7 +1423,12 @@ The model, fixture, authentication, jobs and storage tests pass on both SQLite a
 | `cmd/kurt/generators/` | the files `new` and `generate` write |
 | `cmd/kurt/autoload/` | modules from the headerless application files |
 | `databases/schema.iyi` | `db/schema.json`: reading tables, SQL → iyi type mapping |
-| `cmd/kurt.iyi` | the CLI |
+| `cmd/kurt.iyi` | the `kurt` command: its usage, and which file runs each command |
+| `cmd/kurt/commands/` | `new`, `css`, `generate`, `databases` (`db:`), `server` (`dev`, `test`, `build`, `routes`, `jobs`), `export` |
+| `cmd/kurt/application.iyi` | reads the application in the current folder |
+| `cmd/kurt/builder.iyi` | writes its modules into `.kurt/build/` and has iyi compile them |
+| `cmd/kurt/tailwind.iyi` | the Tailwind CLI and daisyUI |
+| `cmd/kurt/console.iyi` | what commands print and write |
 
 ## License
 

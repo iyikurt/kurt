@@ -1,0 +1,160 @@
+# Compiles an application's CSS with Tailwind's standalone CLI, no Node needed,
+# and daisyUI.
+#
+# The CLI is downloaded once into the user's cache; daisyUI's files go into each
+# application, next to the CSS that names them.
+module cmd/kurt/tailwind
+
+import std/text
+import std/digest::{SHA256}
+import std/dir::{Dir}
+import std/file
+import std/process::{Process, ProcessResult, ProcessError}
+import cmd/kurt/console::{EXE, say}
+
+# The releases an application gets.
+pub TAILWIND_VERSION = "4.3.5"
+pub DAISYUI_VERSION  = "5.8.2"
+
+# The CSS Tailwind reads, and what it writes.
+CSS_DIR = "app/assets/tailwind"
+pub CSS_INPUT  = CSS_DIR + "/app.css"
+pub CSS_OUTPUT = "public/assets/app.css"
+
+# What daisyUI's releases hold for an application without Node.
+DAISYUI_FILES = ["daisyui.mjs", "daisyui-theme.mjs"]
+
+# Whether the application was made with Tailwind (the default): it has its
+# input file.
+pub def tailwind_app? : Bool
+  File.exists?(CSS_INPUT)
+end
+
+# Compiles app/assets/tailwind/app.css into public/assets/app.css. Returns true
+# in an application without Tailwind, which has nothing to build.
+pub def build_css(minify : Bool = false) : Bool
+  return true unless tailwind_app?
+  binary = ensure_tailwind
+  return false if binary.nil?
+  return false unless ensure_daisyui
+  args = ["-i", CSS_INPUT, "-o", CSS_OUTPUT]
+  args << "--minify" if minify
+  case result = Process.run(binary, args)
+  in ProcessResult
+    STDERR.puts "kurt: Tailwind could not build " + CSS_INPUT + ":\n" + result.stderr unless result.success?
+    result.success?
+  in ProcessError
+    STDERR.puts "kurt: could not run " + binary + ": " + result.message
+    false
+  in Cancelled
+    false
+  end
+end
+
+# Returns the path of the Tailwind CLI, downloaded on first use and checked
+# against the release's sha256sums.txt; nil when it could not be had.
+pub def ensure_tailwind : String?
+  binary = tailwind_binary
+  return binary if File.exists?(binary)
+  asset = tailwind_asset
+  if asset.nil?
+    STDERR.puts "kurt: Tailwind has no standalone CLI for this machine; see https://tailwindcss.com/docs/installation"
+    return nil
+  end
+  Dir.mkdir_p(kurt_cache) unless Dir.exists?(kurt_cache)
+  base = "https://github.com/tailwindlabs/tailwindcss/releases/download/v" + TAILWIND_VERSION + "/"
+  partial = binary + ".download"
+  sums = binary + ".sha256sums"
+  say("download", "Tailwind CSS v" + TAILWIND_VERSION + " (" + asset + ")")
+  ok = fetch(base + asset, partial) && fetch(base + "sha256sums.txt", sums)
+  if ok
+    line = File.read(sums).lines.find { |l| l.strip.ends_with?(asset) }
+    expected = line ? line.split(" ")[0] : ""
+    if expected.empty? || SHA256.hexdigest(File.read(partial)) != expected
+      STDERR.puts "kurt: the downloaded Tailwind CLI does not match its checksum; not using it"
+      ok = false
+    end
+  end
+  File.delete(sums) if File.exists?(sums)
+  unless ok
+    File.delete(partial) if File.exists?(partial)
+    return nil
+  end
+  {% unless flag?(:win32) %}
+    Process.run("chmod", ["+x", partial])
+  {% end %}
+  File.rename(partial, binary)
+  say("create", binary)
+  binary
+end
+
+# Downloads daisyUI's plugin files next to the input file, unless they are
+# there. Returns whether they are.
+pub def ensure_daisyui : Bool
+  base = "https://github.com/saadeghi/daisyui/releases/download/v" + DAISYUI_VERSION + "/"
+  DAISYUI_FILES.all? do |file|
+    path = CSS_DIR + "/" + file
+    next true if File.exists?(path)
+    Dir.mkdir_p(CSS_DIR) unless Dir.exists?(CSS_DIR)
+    if fetch(base + file, path)
+      say("create", path + " (daisyUI v" + DAISYUI_VERSION + ")")
+      true
+    else
+      File.delete(path) if File.exists?(path)
+      false
+    end
+  end
+end
+
+# Returns where the Tailwind CLI is kept, once for every application.
+def kurt_cache : String
+  {% if flag?(:win32) %}
+    if local = Program.env("LOCALAPPDATA")
+      return local + "/kurt"
+    end
+  {% end %}
+  base = Program.env("XDG_CACHE_HOME") || ((Program.env("HOME") || ".") + "/.cache")
+  base + "/kurt"
+end
+
+# Returns the path of the Tailwind CLI in that cache.
+def tailwind_binary : String
+  kurt_cache + "/tailwindcss-v" + TAILWIND_VERSION + EXE
+end
+
+# Returns the name of the Tailwind release file for this machine, such as
+# tailwindcss-macos-arm64, or nil when there is none.
+def tailwind_asset : String?
+  {% if flag?(:win32) %}
+    # The one Windows build; an arm64 Windows runs it under x64 emulation.
+    "tailwindcss-windows-x64.exe"
+  {% else %}
+    case result = Process.run("uname", ["-sm"])
+    in ProcessResult
+      parts = result.stdout.strip.split(" ")
+      return nil unless result.success? && parts.size == 2
+      os = parts[0] == "Darwin" ? "macos" : (parts[0] == "Linux" ? "linux" : "")
+      arch = parts[1] == "arm64" || parts[1] == "aarch64" ? "arm64" : (parts[1] == "x86_64" ? "x64" : "")
+      return nil if os.empty? || arch.empty?
+      musl = os == "linux" && File.exists?("/etc/alpine-release") ? "-musl" : ""
+      "tailwindcss-" + os + "-" + arch + musl
+    in ProcessError, Cancelled
+      nil
+    end
+  {% end %}
+end
+
+# Downloads *url* to *path* with curl; false, with the reason printed, when
+# it could not.
+def fetch(url : String, path : String) : Bool
+  case result = Process.run("curl", ["-fsSL", "--retry", "2", "-o", path, url])
+  in ProcessResult
+    STDERR.puts "kurt: could not download " + url + ": " + result.stderr.strip unless result.success?
+    result.success?
+  in ProcessError
+    STDERR.puts "kurt: could not run curl: " + result.message
+    false
+  in Cancelled
+    false
+  end
+end

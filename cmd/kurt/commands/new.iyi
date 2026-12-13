@@ -1,0 +1,104 @@
+# Runs `kurt new`: writes an application into a folder of its own.
+module cmd/kurt/commands/new
+
+import std/text
+import std/dir::{Dir}
+import std/file
+import std/process::{Process}
+import std/random::{Random}
+import support/inflector::{underscore}
+import version
+import cmd/kurt/console::{fail, say, write}
+import cmd/kurt/generators/agents::{agents_md, claude_md}
+import cmd/kurt/generators/application::*
+import cmd/kurt/generators/stylesheet::{tailwind_css, stylesheet}
+import cmd/kurt/tailwind::{CSS_INPUT, CSS_OUTPUT, build_css}
+
+# Runs `kurt new NAME [--css tailwind|none]`.
+pub def cmd_new(args : Array(String)) : Nil
+  # `--css none` (or --css=none) leaves out Tailwind and daisyUI.
+  css = "tailwind"
+  names = [] of String
+  i = 0
+  while i < args.size
+    arg = args[i]
+    if arg == "--css"
+      fail("--css needs a value: tailwind or none") if i + 1 >= args.size
+      css = args[i + 1]
+      i += 1
+    elsif arg.starts_with?("--css=")
+      css = arg[6, arg.size - 6]
+    else
+      names << arg
+    end
+    i += 1
+  end
+  fail("--css is tailwind or none, not `" + css + "`") unless css == "tailwind" || css == "none"
+  daisy = css == "tailwind"
+  fail("usage: kurt new NAME [--css tailwind|none]") if names.empty?
+  dir = names[0]
+  name = underscore(File.basename(dir)).gsub("-", "_")
+  fail(dir + " already exists") if Dir.exists?(dir)
+  fail("`" + name + "` is not a usable name: letters, digits and underscores, starting with a letter") unless name.size > 0 && name[0].ascii_letter? && name.chars.all? { |c| c.ascii_alphanumeric? || c == '_' }
+  framework = framework_path
+  css_pending = false
+  Dir.mkdir_p(dir)
+  Dir.cd(dir) do
+    # The release this command is, unless KURT_PATH names a checkout.
+    local = (Program.env("KURT_PATH") || "").presence
+    write("iyi.mod", mod_file(name, local, ::Kurt::Version::VERSION))
+    write("config/application.iyi", application_config(Random::Secure.hex(32)))
+    write("config/routes.iyi", routes_file)
+    write("app/models/.keep", "")
+    write("app/controllers/application_controller.iyi", application_controller(daisy))
+    write("app/controllers/home_controller.iyi", home_controller)
+    write("app/views/layouts/application.eiy", layout_view(name, daisy))
+    write("app/views/home/index.eiy", home_view(name, daisy))
+    if daisy
+      write(CSS_INPUT, tailwind_css)
+    else
+      write("public/assets/app.css", stylesheet)
+    end
+    if root = framework
+      logo = root + "/kurt.svg"
+      write("public/icon.svg", File.read(logo)) if File.exists?(logo)
+    end
+    write("db/migrations/.keep", "")
+    write("test/fixtures/.keep", "")
+    write("db/seeds.iyi", seeds_file)
+    write(".gitignore", gitignore(daisy))
+    write("AGENTS.md", agents_md(name))
+    write("CLAUDE.md", claude_md)
+    if daisy
+      if build_css
+        say("build", CSS_OUTPUT)
+      else
+        css_pending = true
+      end
+    end
+  end
+  puts ""
+  puts "Created " + dir + ". Next:"
+  puts "  cd " + dir
+  puts "  kurt generate scaffold Post title:string body:text published:bool"
+  puts "  kurt db:migrate"
+  puts "  kurt dev"
+  if css_pending
+    puts ""
+    puts "Tailwind CSS and daisyUI could not be downloaded; run `kurt css:install` when you are online."
+  end
+end
+
+# Returns the Kurt checkout this binary was built from: bin/kurt's parent, or
+# KURT_PATH. A symlink to bin/kurt (~/.local/bin/kurt, say) is followed to the
+# checkout it points into.
+def framework_path : String?
+  if path = Program.env("KURT_PATH")
+    return path unless path.empty?
+  end
+  if exe = Process.executable
+    root = File.dirname(File.dirname(File.real_path(exe)))
+    return root if File.exists?(root + "/kurt.svg") && File.exists?(root + "/cmd/kurt.iyi")
+  end
+  nil
+end

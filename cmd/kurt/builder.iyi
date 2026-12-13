@@ -1,0 +1,192 @@
+# Writes an application as modules into .kurt/build and has iyi compile them.
+#
+# cmd/kurt/autoload/ turns the files' text into modules; this reads the files,
+# decides which Kurt ships itself, and writes the result.
+module cmd/kurt/builder
+
+import std/text
+import std/dir::{Dir}
+import std/file
+import std/indexable
+import std/process::{Process, ProcessResult, ProcessError}
+import std/time::{Time}
+import databases/schema::{Table}
+import cmd/kurt/application::{SCHEMA, read_schema, sources, source?, migration_makes?, read_locales, read_fixtures, auth_scopes}
+import cmd/kurt/autoload/controllers::{controllers_module, mailers_module}
+import cmd/kurt/autoload/entry::{entry_module, routes_module}
+import cmd/kurt/autoload/jobs::{jobs_module}
+import cmd/kurt/autoload/models::{models_module, model_tables, missing_tables}
+import cmd/kurt/autoload/source::{Source}
+import cmd/kurt/autoload/tests::{test_module, fixtures_module}
+import cmd/kurt/console::{fail}
+import cmd/kurt/generators/authentication/controllers::{auth_controller}
+import cmd/kurt/generators/authentication/mailer::{auth_mailer, auth_mail_names, auth_mail_view}
+import cmd/kurt/generators/authentication/scopes::{auth_routes_source}
+import cmd/kurt/generators/authentication/views::{auth_view_names, auth_view}
+import cmd/kurt/locales::{chosen_locale, locales_module}
+import cmd/kurt/tailwind::{tailwind_app?}
+
+# Where the generated modules go.
+pub BUILD = ".kurt/build"
+
+# Writes the application's files as the modules iyi compiles, into .kurt/build.
+# Returns the entry file's path.
+pub def build_app(name : String, tests : Bool = false) : String
+  root = Dir.current
+  mod = File.read("iyi.mod").lines.map do |line|
+    stripped = line.strip
+    # A relative `replace` is relative to the application, not to the build.
+    if stripped.starts_with?("replace ") && stripped.includes?("=> ")
+      target = stripped[stripped.index("=> ").as(Int32) + 3, stripped.size].strip
+      target.starts_with?("/") ? line : stripped[0, stripped.index("=> ").as(Int32) + 3] + root + "/" + target
+    else
+      line
+    end
+  end
+  emit(BUILD + "/iyi.mod", mod.join("\n") + "\n")
+  emit(BUILD + "/iyi.sum", File.read("iyi.sum")) if File.exists?("iyi.sum")
+  generated = root + "/" + BUILD
+  models = sources("app/models")
+  tables = read_schema
+  missing = missing_tables(models, tables)
+  unless missing.empty?
+    STDERR.puts "kurt: no table in " + SCHEMA + " for " + missing.join(", ") + ": run `kurt db:migrate` (a model's fields come from its table)"
+  end
+  emit(BUILD + "/app/locales.iyi", locales_module(read_locales, chosen_locale(File.exists?("config/application.iyi") ? File.read("config/application.iyi") : "")))
+  emit(BUILD + "/app/models.iyi", models_module(models, tables, root + "/" + SCHEMA))
+  model_names = [] of String
+  models.each { |source| model_tables(source.text).each { |pair| model_names << pair[0] } }
+  auth_controllers, auth_mailers = auth_sources(tables)
+  emit(BUILD + "/app/mailers.iyi", mailers_module(sources("app/mailers") + auth_mailers, model_names))
+  emit(BUILD + "/app/jobs.iyi", jobs_module(sources("app/jobs"), model_names))
+  emit(BUILD + "/app/controllers.iyi", controllers_module(sources("app/controllers") + auth_controllers, model_names))
+  routes = source?("config/routes.iyi") || fail("no config/routes.iyi")
+  emit(BUILD + "/app/routes.iyi", routes_module(routes, generated + "/app/routes.iyi", migration_makes?("kurt_attachments")))
+  entry = BUILD + "/" + name + ".iyi"
+  migrations = [] of Tuple(String, String)
+  if Dir.exists?("db/migrations")
+    Dir.entries("db/migrations").select { |f| f.ends_with?(".sql") }.sorted.each do |file|
+      migrations << {"db/migrations/" + file, File.read("db/migrations/" + file)}
+    end
+  end
+  emit(entry, entry_module(name, source?("config/application.iyi"), generated + "/" + name + ".iyi", migrations))
+  # Tests from an earlier build that no longer have a file go.
+  Dir.entries(BUILD).each do |file|
+    File.delete(BUILD + "/" + file) if file.ends_with?("_test.iyi") && !File.exists?("test/" + file)
+  end
+  if tests
+    model_pairs = [] of Tuple(String, String)
+    models.each { |source| model_tables(source.text).each { |pair| model_pairs << pair } }
+    emit(BUILD + "/app/fixtures.iyi", fixtures_module(read_fixtures, model_pairs, root + "/test/fixtures", root + "/" + SCHEMA))
+    sources("test").each do |source|
+      next unless source.path.ends_with?("_test.iyi")
+      file = File.basename(source.path)
+      emit(BUILD + "/" + file, test_module(file[0, file.size - 4], source))
+    end
+  end
+  entry
+end
+
+# Where Kurt's own authentication controllers and views go in a build.
+AUTH_BUILD = BUILD + "/authentication"
+
+# Returns the controllers, routes and mailer of every scope, as sources for the
+# controllers and mailers modules: the application's own copies where it has
+# them (app/controllers/user_sessions_controller.iyi...), Kurt's otherwise.
+# Kurt's are written into .kurt/build/authentication/, with their views there
+# too unless app/views/authentication/ has the application's.
+def auth_sources(tables : Array(Table)) : Tuple(Array(Source), Array(Source))
+  controllers = [] of Source
+  mailers = [] of Source
+  scopes = auth_scopes(tables)
+  # Controllers written for a build before, which the application now has
+  # its own copy of (or no scope needs), go.
+  if Dir.exists?(AUTH_BUILD)
+    Dir.entries(AUTH_BUILD).each do |file|
+      File.delete(AUTH_BUILD + "/" + file) if file.ends_with?(".iyi")
+    end
+  end
+  return {controllers, mailers} if scopes.empty?
+  root = Dir.current
+  daisy = tailwind_app?
+  scopes.each do |scope|
+    paths = {"layout" => root + "/app/views/layouts/application.eiy"}
+    auth_view_names.each do |name|
+      own = "app/views/authentication/" + name + ".eiy"
+      if File.exists?(own)
+        paths[name] = root + "/" + own
+      else
+        shipped = AUTH_BUILD + "/views/" + daisy.to_s + "/" + scope.key + "/" + name + ".eiy"
+        emit(shipped, auth_view(name, scope.key, daisy))
+        paths[name] = root + "/" + shipped
+      end
+    end
+    scope.kinds.each do |kind|
+      next if File.exists?("app/controllers/" + scope.controller_file(kind))
+      file = AUTH_BUILD + "/" + scope.controller_file(kind)
+      text = auth_controller(kind, scope, paths)
+      emit(file, text)
+      controllers << Source.new(root + "/" + file, text)
+    end
+    routes = AUTH_BUILD + "/" + scope.plural + "_routes.iyi"
+    text = auth_routes_source(scope)
+    emit(routes, text)
+    controllers << Source.new(root + "/" + routes, text)
+    next unless scope.mails? && !File.exists?("app/mailers/" + scope.mailer_file)
+    mail_paths = {"layout" => File.exists?("app/views/layouts/mailer.text.eiy") || File.exists?("app/views/layouts/mailer.html.eiy") ? root + "/app/views/layouts/mailer" : ""}
+    auth_mail_names.each do |name|
+      own = "app/views/authentication/mailer/" + name
+      if File.exists?(own + ".text.eiy") || File.exists?(own + ".html.eiy")
+        mail_paths["mailer/" + name] = root + "/" + own
+      else
+        shipped = AUTH_BUILD + "/views/mail/" + scope.key + "/" + name
+        emit(shipped + ".text.eiy", auth_mail_view(name, scope.key, false))
+        emit(shipped + ".html.eiy", auth_mail_view(name, scope.key, true))
+        mail_paths["mailer/" + name] = root + "/" + shipped
+      end
+    end
+    parent = File.exists?("app/mailers/application_mailer.iyi") ? "ApplicationMailer" : "Mailer"
+    file = AUTH_BUILD + "/" + scope.mailer_file
+    text = auth_mailer(scope, parent, mail_paths)
+    emit(file, text)
+    mailers << Source.new(root + "/" + file, text)
+  end
+  {controllers, mailers}
+end
+
+# Writes *contents* only when they changed, so iyi's cache keeps what did not.
+pub def emit(path : String, contents : String) : Nil
+  dir = File.dirname(path)
+  Dir.mkdir_p(dir) unless Dir.exists?(dir)
+  return if File.exists?(path) && File.read(path) == contents
+  File.write(path, contents)
+end
+
+# Compiles the application into *output*. Returns false when it does not build,
+# with iyi's errors already printed.
+pub def compile(name : String, output : String) : Bool
+  entry = build_app(name)
+  Dir.mkdir_p(File.dirname(output)) unless Dir.exists?(File.dirname(output))
+  started = Time.utc.to_unix_ms
+  case result = Process.run("iyi", ["build", entry, "-o", output], capture: false)
+  in ProcessResult
+    if result.success?
+      took = Time.utc.to_unix_ms - started
+      puts "kurt: built in " + (took // 1000).to_s + "." + (took % 1000 // 100).to_s + "s"
+      true
+    else
+      STDERR.puts "kurt: the build failed; the running server, if any, is the last one that built"
+      false
+    end
+  in ProcessError
+    fail("could not start iyi: " + result.message + " (is ~/.local/bin on PATH?)")
+  in Cancelled
+    false
+  end
+end
+
+# Runs `iyi` in place of this process.
+pub def exec_iyi(args : Array(String), env : Hash(String, String)? = nil) : NoReturn
+  failure = Process.exec("iyi", args, env: env)
+  fail("could not start iyi: " + failure.message + " (is ~/.local/bin on PATH?)")
+end

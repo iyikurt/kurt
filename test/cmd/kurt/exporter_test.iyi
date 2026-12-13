@@ -1,4 +1,4 @@
-module test/exporter_test
+module test/cmd/kurt/exporter_test
 
 import std/text
 import cmd/kurt/exporter::*

@@ -1,0 +1,120 @@
+# Reads the application in the current folder: its name, its files, its schema.
+#
+# Everything here only reads; a mistake in a file stops the command with the
+# file's name.
+module cmd/kurt/application
+
+import std/text
+import std/dir::{Dir}
+import std/file
+import std/indexable
+import databases/schema::{Table, parse, find}
+import support/inflector::{underscore, camelize, singularize}
+import testing/fixtures::{FixtureSet, read_fixture_sets}
+import version
+import cmd/kurt/autoload/source::{Source}
+import cmd/kurt/console::{fail}
+import cmd/kurt/generators/authentication/scopes::{AUTH_COLUMNS, AuthScope, auth_for_scopes, auth_modules_of, auth_key_of}
+import cmd/kurt/locales::{Message, parse_locale}
+import cmd/kurt/version_check::{version_mismatch}
+
+# Returns the application's name, from its iyi.mod.
+pub def app_name : String
+  fail("not in a Kurt application: no iyi.mod here") unless File.exists?("iyi.mod")
+  File.read("iyi.mod").lines.each do |line|
+    stripped = line.strip
+    return stripped[7, stripped.size - 7].strip if stripped.starts_with?("module ")
+  end
+  fail("iyi.mod names no module")
+end
+
+# Returns the application's name, once it is one this kurt can build. The
+# commands that compile it (dev, test, build, export, generate, and the ones
+# that run it) stop when its iyi.mod requires another Kurt than this kurt's own.
+pub def require_app(same_kurt : Bool = true) : String
+  name = app_name
+  fail("not in a Kurt application: no config/routes.iyi") unless File.exists?("config/routes.iyi")
+  if same_kurt && (mismatch = version_mismatch(File.read("iyi.mod"), ::Kurt::Version::VERSION))
+    fail(mismatch)
+  end
+  name
+end
+
+# The tables as the last migration left them.
+pub SCHEMA = "db/schema.json"
+
+# Returns the tables in db/schema.json, none before the first migration.
+pub def read_schema : Array(Table)
+  File.exists?(SCHEMA) ? parse(File.read(SCHEMA)) : [] of Table
+end
+
+# Returns a folder's .iyi files, by name.
+pub def sources(dir : String) : Array(Source)
+  return [] of Source unless Dir.exists?(dir)
+  root = Dir.current
+  Dir.entries(dir).select { |f| f.ends_with?(".iyi") }.sorted.map do |file|
+    path = dir + "/" + file
+    Source.new(root + "/" + path, File.read(path))
+  end
+end
+
+# Returns one file, or nil when the application does not have it.
+pub def source?(path : String) : Source?
+  File.exists?(path) ? Source.new(Dir.current + "/" + path, File.read(path)) : nil
+end
+
+# Returns where a model's file is.
+pub def model_path(model : String) : String
+  "app/models/" + underscore(model) + ".iyi"
+end
+
+# Whether a migration creates *table*.
+pub def migration_makes?(table : String) : Bool
+  return false unless Dir.exists?("db/migrations")
+  Dir.entries("db/migrations").any? { |f| f.ends_with?(".sql") && File.read("db/migrations/" + f).includes?("CREATE TABLE " + table + " ") }
+end
+
+# Returns the messages in config/locales/*.yml, in file order.
+pub def read_locales : Array(Message)
+  messages = [] of Message
+  return messages unless Dir.exists?("config/locales")
+  Dir.entries("config/locales").select { |f| f.ends_with?(".yml") }.sorted.each do |file|
+    case parsed = parse_locale(File.read("config/locales/" + file))
+    in Array(Message) then parsed.each { |message| messages << message }
+    in String         then fail("config/locales/" + file + ": " + parsed)
+    end
+  end
+  messages
+end
+
+# Returns the sets in test/fixtures/<table>.yml, each file one table's rows.
+# They are read at build time, so a mistake in one stops `kurt test` before
+# anything runs.
+pub def read_fixtures : Array(FixtureSet)
+  case sets = read_fixture_sets
+  in Array(FixtureSet) then sets
+  in String            then fail(sets)
+  end
+end
+
+# Returns each `authentication_for "users"` scope in config/routes.iyi, with its
+# model's modules, its sign-in column and the text columns sign-up asks for.
+pub def auth_scopes(tables : Array(Table)) : Array(AuthScope)
+  return [] of AuthScope unless File.exists?("config/routes.iyi")
+  found = [] of AuthScope
+  auth_for_scopes(File.read("config/routes.iyi")).each do |pair|
+    plural, base = pair
+    model = model_path(camelize(singularize(plural)))
+    fail("authentication_for \"" + plural + "\": no " + model) unless File.exists?(model)
+    text = File.read(model)
+    modules = auth_modules_of(text) || fail("authentication_for \"" + plural + "\": " + model + " has no `authentication :password, ...` line")
+    key = auth_key_of(text)
+    fields = [] of String
+    if table = find(tables, plural)
+      skip = AUTH_COLUMNS + ["id", key, "created_at", "updated_at"]
+      table.columns.each { |c| fields << c.name if c.type == "String" && !skip.includes?(c.name) }
+    end
+    found << AuthScope.new(plural, modules, key, fields, base)
+  end
+  found
+end

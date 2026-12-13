@@ -1,0 +1,125 @@
+# Runs the `kurt db:` commands, on the database of DATABASE_URL.
+#
+# Each one that changes the tables writes db/schema.json afterwards, which the
+# models take their fields from.
+module cmd/kurt/commands/databases
+
+import std/text
+import std/dir::{Dir}
+import std/file
+import db
+import db/db/core::{Database}
+import db/db/errors::{DBError}
+import pg
+import sqlite
+import databases/migrator::{migrate, rollback, status, MigrationError, Migration}
+import databases/schema::{Table, introspect, to_json}
+import support/environment::{database_url}
+import cmd/kurt/application::{app_name, require_app, SCHEMA, sources, source?}
+import cmd/kurt/autoload/entry::{seeds_module}
+import cmd/kurt/autoload/models::{annotate}
+import cmd/kurt/builder::{BUILD, build_app, emit, exec_iyi}
+import cmd/kurt/console::{fail, say, update}
+
+# Runs `kurt db:migrate`.
+pub def cmd_migrate : Nil
+  app_name
+  database = open_database
+  report(migrate(database, database_url, "db/migrations"), "migrate")
+  dump_schema(database)
+end
+
+# Runs `kurt db:rollback [STEPS]`.
+pub def cmd_rollback(args : Array(String)) : Nil
+  app_name
+  steps = args.empty? ? 1 : (args[0].to_i? || fail("STEPS is a number"))
+  database = open_database
+  report(rollback(database, database_url, "db/migrations", steps), "rollback")
+  dump_schema(database)
+end
+
+# Runs `kurt db:status`.
+pub def cmd_status : Nil
+  app_name
+  case rows = status(open_database, "db/migrations")
+  in Array(Tuple(Migration, Bool))
+    puts "nothing in db/migrations" if rows.empty?
+    rows.each { |row| puts (row[1] ? "  up    " : "  down  ") + row[0].label }
+  in MigrationError, DBError
+    fail(rows.message)
+  end
+end
+
+# Runs `kurt db:reset`: drops the SQLite database, migrates and seeds.
+pub def cmd_reset : Nil
+  app_name
+  file = sqlite_file(database_url)
+  fail("db:reset drops SQLite files only; drop " + database_url + " yourself") if file.nil?
+  [file, file + "-wal", file + "-shm"].each do |path|
+    if File.exists?(path)
+      File.delete(path)
+      say("remove", path)
+    end
+  end
+  cmd_migrate
+  cmd_seed if File.exists?("db/seeds.iyi")
+end
+
+# Runs `kurt db:seed`: db/seeds.iyi, the rows a new database starts with.
+# `find_or_create_by` makes it safe to run again.
+pub def cmd_seed : Nil
+  name = require_app
+  seeds = source?("db/seeds.iyi") || fail("no db/seeds.iyi")
+  build_app(name)
+  emit(BUILD + "/seeds.iyi", seeds_module(seeds))
+  exec_iyi(["run", BUILD + "/seeds.iyi"])
+end
+
+# Returns the database of DATABASE_URL, open; an SQLite file's folder is made.
+def open_database : Database
+  url = database_url
+  if url.starts_with?("sqlite3:./")
+    dir = File.dirname(url[8, url.size - 8].split("?")[0])
+    Dir.mkdir_p(dir) unless Dir.exists?(dir)
+  end
+  case opened = Db.open(url)
+  in Database then opened
+  in DBError  then fail("cannot open " + url + ": " + opened.message)
+  end
+end
+
+# Prints the migrations a command ran, or stops with what went wrong.
+def report(result : Array(Migration) | MigrationError | DBError, verb : String) : Nil
+  case result
+  in Array(Migration)
+    puts result.empty? ? "nothing to " + verb : ""
+    result.each { |m| puts "  " + verb.rjust(8) + "  " + m.label }
+  in MigrationError, DBError
+    fail(result.message)
+  end
+end
+
+# Reads the tables back from the database into db/schema.json, then puts
+# each model's columns in the comment at the top of its file.
+def dump_schema(database : Database) : Nil
+  tables = case found = introspect(database, database_url)
+           in Array(Table) then found
+           in DBError      then fail("reading the schema: " + found.message)
+           end
+  json = to_json(tables)
+  if !File.exists?(SCHEMA) || File.read(SCHEMA) != json
+    File.write(SCHEMA, json)
+    say("dump", SCHEMA)
+  end
+  sources("app/models").each do |source|
+    path = "app/models/" + File.basename(source.path)
+    annotated = annotate(source.text, tables)
+    update(path, annotated) unless annotated == source.text
+  end
+end
+
+# Returns the file of an SQLite *url* in the application, nil for any other.
+pub def sqlite_file(url : String) : String?
+  return nil unless url.starts_with?("sqlite3:./")
+  url[8, url.size - 8].split("?")[0]
+end

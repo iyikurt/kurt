@@ -1,0 +1,53 @@
+# What every command prints and writes: one line per file, and the reason a
+# command stopped.
+module cmd/kurt/console
+
+import std/text
+import std/dir::{Dir}
+import std/file
+
+# What iyi writes for `-o NAME`: NAME.exe and NAME.pdb on Windows (given
+# the .exe, which a NAME with a dot in it is not given), NAME and
+# NAME.dwarf elsewhere.
+{% if flag?(:win32) %}
+  pub EXE = ".exe"
+  DEBUG_INFO = ".pdb"
+{% else %}
+  pub EXE = ""
+  DEBUG_INFO = ".dwarf"
+{% end %}
+
+# Stops the command with *message* and exit code 1.
+pub def fail(message : String) : NoReturn
+  STDERR.puts "kurt: " + message
+  exit 1
+end
+
+# Prints a line of what the command did: `  create  app/models/post.iyi`.
+pub def say(action : String, path : String) : Nil
+  puts "  " + action.rjust(8) + "  " + path
+end
+
+# Writes a new file and its folder. A file that is there already is left alone.
+pub def write(path : String, contents : String) : Nil
+  if File.exists?(path)
+    say("exists", path)
+    return
+  end
+  dir = File.dirname(path)
+  Dir.mkdir_p(dir) unless dir.empty? || Dir.exists?(dir)
+  File.write(path, contents.empty? || contents.ends_with?("\n") ? contents : contents + "\n")
+  say("create", path)
+end
+
+# Writes a file that exists, when its contents changed.
+pub def update(path : String, contents : String) : Nil
+  return if File.read(path) == contents
+  File.write(path, contents)
+  say("update", path)
+end
+
+# Returns where iyi writes the debug information of *executable*.
+pub def debug_info(executable : String) : String
+  executable[0, executable.size - EXE.size] + DEBUG_INFO
+end

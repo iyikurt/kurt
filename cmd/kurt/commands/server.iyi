@@ -1,0 +1,180 @@
+# Runs the application: `kurt dev`, `test`, `build`, `routes` and `jobs`.
+module cmd/kurt/commands/server
+
+import std/text
+import std/dir::{Dir}
+import std/file
+import std/indexable
+import std/process::{Process, ProcessError, ChildProcess}
+import std/signal::{Signal}
+import db
+import db/db/core::{Database}
+import db/db/errors::{DBError}
+import pg
+import sqlite
+import databases/migrator::{migrate, MigrationError, Migration}
+import cmd/kurt/application::{require_app}
+import cmd/kurt/builder::{BUILD, build_app, compile, exec_iyi}
+import cmd/kurt/commands/databases::{sqlite_file}
+import cmd/kurt/console::{EXE, fail, say, debug_info}
+import cmd/kurt/tailwind::{build_css}
+
+# Runs `kurt dev`: the application, built and restarted whenever a watched file
+# changes. A change that does not build leaves the last good server running.
+# Pages reload themselves when their server restarts.
+pub def cmd_dev(args : Array(String)) : Nil
+  name = require_app
+  if args.includes?("--no-reload")
+    exec_iyi(["run", build_app(name), "--"] + args.reject { |a| a == "--no-reload" })
+  end
+  binary = ".kurt/bin/" + name + EXE
+  fresh = ".kurt/bin/" + name + ".next" + EXE
+  seen = snapshot
+  build_css
+  server = compile(name, binary) ? start_server(binary, args) : nil
+  puts "kurt: watching app/, config/ and db/schema.json; Ctrl+C stops"
+  group do |g|
+    # However kurt dev is stopped (Ctrl+C, a kill, a closed terminal),
+    # the server it started stops with it rather than holding the port.
+    g.spawn(unit: :same) do
+      # Windows' console has INT (Ctrl+C) and TERM (closed, log off), no HUP.
+      {% if flag?(:win32) %}
+        Signal.wait(Signal::INT, Signal::TERM)
+      {% else %}
+        Signal.wait(Signal::INT, Signal::TERM, Signal::HUP)
+      {% end %}
+      stop_server(server)
+      exit 0
+    end
+    loop do
+      sleep(400)
+      now = snapshot
+      next if now == seen
+      # Editors write in several steps; let the last one land.
+      sleep(200)
+      now = snapshot
+      changes(seen, now).each { |path| say("change", path) }
+      seen = now
+      # The views a change touched may use classes the CSS does not have yet.
+      build_css
+      next unless compile(name, fresh)
+      stop_server(server)
+      File.rename(fresh, binary)
+      File.rename(debug_info(fresh), debug_info(binary)) if File.exists?(debug_info(fresh))
+      server = start_server(binary, args)
+    end
+  end
+end
+
+# Runs `kurt test`, on a test database made from nothing.
+pub def cmd_test(args : Array(String)) : Nil
+  name = require_app
+  build_app(name, tests: true)
+  env = {"KURT_ENV" => "test", "IYI_WEB_ENV" => "test"}
+  url = Program.env("DATABASE_URL") || "sqlite3:./db/test.sqlite3"
+  env["DATABASE_URL"] = url
+  if file = sqlite_file(url)
+    [file, file + "-wal", file + "-shm"].each { |path| File.delete(path) if File.exists?(path) }
+  end
+  Dir.mkdir_p("db") unless Dir.exists?("db")
+  database = case opened = Db.open(url)
+             in Database then opened
+             in DBError  then fail("cannot open " + url + ": " + opened.message)
+             end
+  case ran = migrate(database, url, "db/migrations")
+  in Array(Migration) then nil
+  in MigrationError, DBError then fail("migrating the test database: " + ran.message)
+  end
+  database.close
+  exec_iyi(["test", BUILD, "-p", "1"] + args, env)
+end
+
+# Runs `kurt build`: a release binary in bin/.
+pub def cmd_build(args : Array(String)) : Nil
+  name = require_app
+  fail("the CSS did not build") unless build_css(minify: true)
+  entry = build_app(name)
+  Dir.mkdir_p("bin") unless Dir.exists?("bin")
+  exec_iyi(["build", "--release", entry, "-o", "bin/" + name] + args)
+end
+
+# Runs `kurt routes`: every route the application has, from its own router, so
+# what `resources` registers for the actions its controllers define is there
+# too, nested ones and namespaces with their full paths.
+pub def cmd_routes : Nil
+  name = require_app
+  exec_iyi(["run", build_app(name)], {"KURT_PRINT_ROUTES" => "1"})
+end
+
+# Runs `kurt jobs`: the worker alone, from the application's own binary, as
+# `./bin/app jobs` does on a server.
+pub def cmd_jobs : Nil
+  name = require_app
+  entry = build_app(name)
+  fail("no kurt_jobs table among the migrations: `kurt generate job NAME` writes its migration") unless File.read(entry).includes?("Program.args[0]? == \"jobs\"")
+  exec_iyi(["run", entry, "--", "jobs"])
+end
+
+# What `kurt dev` watches: the application's code, views, settings and
+# schema. public/ is served from disk as it is, so it needs no restart.
+WATCHED = ["app", "config", "db/schema.json", "iyi.mod"]
+
+# Returns every watched file with its modification time.
+def snapshot : Hash(String, Int64)
+  found = {} of String => Int64
+  WATCHED.each { |path| collect(path, found) }
+  found
+end
+
+# Adds the files under *path* to *found*.
+def collect(path : String, found : Hash(String, Int64)) : Nil
+  if Dir.exists?(path)
+    Dir.entries(path).each do |entry|
+      next if entry.starts_with?(".")
+      collect(path + "/" + entry, found)
+    end
+  elsif File.exists?(path)
+    found[path] = File.info(path).modification_time
+  end
+end
+
+# Returns what changed between two snapshots, for the log line.
+def changes(before : Hash(String, Int64), after : Hash(String, Int64)) : Array(String)
+  changed = [] of String
+  after.each { |path, time| changed << path if before[path]? != time }
+  before.each_key { |path| changed << path unless after.has_key?(path) }
+  changed
+end
+
+# Starts the application's server, with live reload.
+def start_server(binary : String, args : Array(String)) : ChildProcess?
+  env = {"KURT_LIVE_RELOAD" => "1"}
+  # Links in mail lead to this server unless APP_URL says otherwise.
+  if (Program.env("APP_URL") || "").empty?
+    at = args.index("-p") || args.index("--port")
+    port = at ? (args[at + 1]? || "3000") : "3000"
+    env["APP_URL"] = "http://localhost:" + port
+  end
+  case child = Process.spawn(binary, args, env: env)
+  in ChildProcess  then child
+  in ProcessError
+    STDERR.puts "kurt: could not start " + binary + ": " + child.message
+    nil
+  end
+end
+
+# Asks the server to stop, and stops it if it has not after half a second:
+# a stopping iyi-web server waits for the requests it is serving, and a
+# page's live-reload stream is one of them.
+pub def stop_server(server : ChildProcess?) : Nil
+  return if server.nil?
+  return if server.ended?
+  server.terminate
+  10.times do
+    break if server.ended?
+    sleep(50)
+  end
+  server.kill unless server.ended?
+  server.wait
+  nil
+end
