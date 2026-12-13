@@ -1,0 +1,107 @@
+# Runs work in the background: a class with `perform`, enqueued with
+# `perform_later`.
+#
+#   # app/jobs/welcome_job.iyi
+#   class WelcomeJob < ApplicationJob
+#     def perform(user : User, note : String)
+#       UserMailer.welcome(user, note).deliver_now!
+#     end
+#   end
+#
+#   WelcomeJob.perform_later(user, "hello")!          # Int64 (the job's id) | DBError
+#   WelcomeJob.perform_later(user, "hi", wait: 300)!  # in five minutes
+#   WelcomeJob.perform_now(user, "hello")             # here and now
+#
+# Arguments are kept as JSON (jobs/arguments.iyi). A model is kept as its id and
+# read again when the job runs.
+#
+# The job waits in the `kurt_jobs` table (jobs/queue.iyi) until a worker takes
+# it (jobs/worker.iyi). It fails when `perform` returns an error (`!` hands one
+# up) or panics, and is then tried again: 5 times in all, unless
+# `retry_attempts` says another number.
+module jobs/job
+
+import std/text
+import db/db/errors::{DBError}
+
+# What a job class expands to names these.
+pub import std/json
+pub import models/transactions
+pub import jobs/arguments
+pub import jobs/queue
+
+# Returns an error's message, or nil for anything else `perform` returned.
+# Generated code calls this; applications do not.
+pub def outcome(result : T) : String? forall T
+  if result.is_a?(Error)
+    result.message
+  else
+    nil
+  end
+end
+
+# The parent of every job.
+pub class Job
+  # Returns the queue a job goes into: "default", or `queue_as :mailers`.
+  def self.queue_name : String
+    "default"
+  end
+
+  macro queue_as(name)
+    def self.queue_name : String
+      {{ name.id.stringify }}
+    end
+  end
+
+  # Returns how many times a job is tried before it is kept as failed: 5, or
+  # `retry_attempts 3`.
+  def self.max_attempts : Int32
+    5
+  end
+
+  macro retry_attempts(count)
+    def self.max_attempts : Int32
+      {{ count }}
+    end
+  end
+
+  # From `perform`, each job class gets `perform_later`, `perform_now`
+  # and what the worker calls.
+  macro inherited
+    macro finished
+      \{% perform = @type.methods.find { |m| m.name == "perform" } %}
+      \{% if perform %}
+        # Enqueues the job and returns its id. `wait:` delays it by seconds, `queue:`
+        # names another queue, `on:` enqueues in a transaction.
+        def self.perform_later(\{% for a in perform.args %}\{{ a }}, \{% end %}*, wait : Int32 = 0, queue : String? = nil, on : ::Kurt::Models::Transactions::Transaction? = nil) : Int64 | ::Db::Errors::DBError
+          arguments = "[" + ([\{% for a in perform.args %}::Kurt::Jobs::Arguments.encode(\{{ a.name }}), \{% end %}] of String).join(",") + "]"
+          ::Kurt::Jobs::Queue.enqueue(\{{ @type.name.split("::").last }}, arguments, queue || queue_name, wait, on)
+        end
+
+        # Runs the job here and now.
+        def self.perform_now(\{% for a in perform.args %}\{{ a }}, \{% end %})
+          new.perform(\{% for a in perform.args %}\{{ a.name }}, \{% end %})
+        end
+
+        # Reads the arguments back and runs `perform`. Returns nil when it is
+        # done, else why it failed. The worker calls this.
+        def self.__kurt_perform(arguments : String) : String?
+          list = ::Kurt::Jobs::Arguments.parse_arguments(arguments)
+          return list.message if list.is_a?(::Kurt::Jobs::Arguments::DecodeError)
+          return "expected \{{ perform.args.size }} arguments, got " + list.size.to_s if list.size != \{{ perform.args.size }}
+          \{% for a, i in perform.args %}
+            \{% type = a.restriction.resolve %}
+            \{% if type.nilable? %}
+              \{% inner = type.union_types.reject { |t| t == Nil }.first %}
+              arg\{{ i }} = ::Kurt::Jobs::Arguments.decode_nilable(list[\{{ i }}], \{{ inner }})
+            \{% else %}
+              arg\{{ i }} = ::Kurt::Jobs::Arguments.decode(list[\{{ i }}], \{{ type }})
+            \{% end %}
+            return arg\{{ i }}.message if arg\{{ i }}.is_a?(::Kurt::Jobs::Arguments::DecodeError)
+          \{% end %}
+          ::Kurt::Jobs::Job.outcome(new.perform(\{% for a, i in perform.args %}arg\{{ i }}, \{% end %}))
+        end
+      \{% end %}
+    end
+  end
+end

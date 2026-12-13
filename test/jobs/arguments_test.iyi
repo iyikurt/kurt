@@ -1,0 +1,28 @@
+module test/jobs/arguments_test
+
+import std/text
+import std/time::{Time}
+import std/json::{JSON, Any}
+import jobs/arguments::*
+
+def read(text : String) : Any
+  JSON.parse?(text).as(Any)
+end
+
+# there and back
+assert encode("a \"b\"") == "\"a \\\"b\\\"\""
+assert decode(read(encode("a \"b\"")), String) == "a \"b\""
+assert decode(read(encode([1_i64, 2_i64])), Array(Int64)) == [1_i64, 2_i64]
+assert decode(read(encode(Time.unix(1800000000))), Time).as(Time).to_unix == 1800000000
+assert decode(read("2"), Float64) == 2.0
+assert decode(read(encode(false)), Bool) == false
+assert encode(nil) == "null"
+assert decode_nilable(read("null"), String).nil?
+assert decode_nilable(read("\"x\""), String) == "x"
+
+# another type
+assert decode(read("1"), String).as(DecodeError).message == "not a String: 1"
+assert decode(read("[1, true]"), Array(Int64)).is_a?(DecodeError)
+assert parse_arguments("[1, 2]").as(Array(Any)).size == 2
+assert parse_arguments("{}").as(DecodeError).message == "arguments are not a list: {}"
+assert parse_arguments("[").is_a?(DecodeError)

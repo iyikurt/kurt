@@ -1,0 +1,128 @@
+# Writes a job's arguments as JSON, and reads them back.
+#
+#   encode([1, 2])                                    # "[1,2]"
+#   encode(user)                                      # {"_model":"User","id":7}
+#   decode(JSON.parse?("7").as(Any), Int64)           # 7, or a DecodeError
+#
+# An argument is a String, Int32, Int64, Float64, Bool, Time, nil, an array of
+# these, or a model. A model is kept as its id and found again when the job
+# runs.
+#
+# Generated code calls this; applications do not.
+module jobs/arguments
+
+import std/text
+import std/time::{Time}
+import std/json::{JSON, Any}
+import support/json_writer
+
+# An argument that could not be read back: the job fails with it.
+pub class DecodeError
+  getter message : String
+
+  def initialize(@message : String)
+  end
+end
+
+impl Error for DecodeError
+  def message : String
+    @message
+  end
+end
+
+# Returns *value* as JSON. A time is `{"_time": milliseconds}`.
+pub def encode(value : String) : String
+  ::Kurt::Support::JsonWriter.generate(value)
+end
+
+pub def encode(value : Int32 | Int64 | Float64 | Bool) : String
+  value.to_s
+end
+
+pub def encode(value : Nil) : String
+  "null"
+end
+
+pub def encode(value : Time) : String
+  "{\"_time\":" + value.to_unix_ms.to_s + "}"
+end
+
+pub def encode(value : Array(T)) : String forall T
+  "[" + value.map { |item| encode(item) }.join(",") + "]"
+end
+
+# Returns a model as its class and id.
+pub def encode(value : T) : String forall T
+  "{\"_model\":" + ::Kurt::Support::JsonWriter.generate(T.model_name) + ",\"id\":" + value.id.to_s + "}"
+end
+
+# Returns *value* as *type*, or a DecodeError when it is something else.
+pub def decode(value : Any, type : String.class) : String | DecodeError
+  value.as_s? || DecodeError.new("not a String: " + value.to_s)
+end
+
+pub def decode(value : Any, type : Int64.class) : Int64 | DecodeError
+  value.as_i64? || DecodeError.new("not an Int64: " + value.to_s)
+end
+
+pub def decode(value : Any, type : Int32.class) : Int32 | DecodeError
+  value.as_i? || DecodeError.new("not an Int32: " + value.to_s)
+end
+
+pub def decode(value : Any, type : Float64.class) : Float64 | DecodeError
+  if number = value.as_f?
+    return number
+  end
+  if whole = value.as_i64?
+    return whole.to_f
+  end
+  DecodeError.new("not a Float64: " + value.to_s)
+end
+
+pub def decode(value : Any, type : Bool.class) : Bool | DecodeError
+  flag = value.as_bool?
+  flag.nil? ? DecodeError.new("not a Bool: " + value.to_s) : flag
+end
+
+pub def decode(value : Any, type : Time.class) : Time | DecodeError
+  if (inner = value["_time"]?) && (ms = inner.as_i64?)
+    Time.unix_ms(ms)
+  else
+    DecodeError.new("not a Time: " + value.to_s)
+  end
+end
+
+pub def decode(value : Any, type : Array(T).class) : Array(T) | DecodeError forall T
+  items = value.as_a?
+  return DecodeError.new("not an array: " + value.to_s) if items.nil?
+  list = [] of T
+  items.each do |item|
+    one = decode(item, T)
+    return one if one.is_a?(DecodeError)
+    list << one
+  end
+  list
+end
+
+# Returns the model with the id in *value*. A record deleted since is a
+# DecodeError, which fails the job.
+pub def decode(value : Any, type : T.class) : T | DecodeError forall T
+  key = value["id"]?
+  id = key ? key.as_i64? : nil
+  return DecodeError.new("not a " + T.model_name + ": " + value.to_s) if id.nil?
+  found = T.find(id)
+  return DecodeError.new(found.message) unless found.is_a?(T)
+  found
+end
+
+# Returns nil for null, else *value* as *type*.
+pub def decode_nilable(value : Any, type : T.class) : T | Nil | DecodeError forall T
+  value.raw.nil? ? nil : decode(value, T)
+end
+
+# Returns the list of arguments a job was kept with.
+pub def parse_arguments(text : String) : Array(Any) | DecodeError
+  parsed = JSON.parse?(text)
+  return DecodeError.new("arguments are not JSON: " + text) if parsed.nil?
+  parsed.as_a? || DecodeError.new("arguments are not a list: " + text)
+end

@@ -44,7 +44,7 @@ import std/uri::{URI}
 import std/base64::{Base64}
 import std/json::{JSON, Any}
 import support/environment::{env}
-import jobs::{enqueue}
+import jobs/queue::{enqueue}
 import support/json_writer
 import db/db/errors::{DBError}
 
@@ -99,7 +99,7 @@ pub class Message
     ::Kurt::Mailers.deliver(self)
   end
 
-  # Sends it from a background job (jobs.iyi), *wait* seconds from now:
+  # Sends it from a background job (jobs/job.iyi), *wait* seconds from now:
   # the job's id. The mail is rendered now and kept in the queue.
   def deliver_later(wait : Int32 = 0) : Int64 | DBError
     enqueue("Kurt::Mail", to_json, "mailers", wait)

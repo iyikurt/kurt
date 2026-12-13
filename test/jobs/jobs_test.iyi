@@ -10,7 +10,9 @@ import models/querying::*
 import models/validations::*
 import models/record::*
 import models/associations::*
-import jobs::*
+import jobs/job::*
+import jobs/queue::*
+import jobs/worker::*
 import cmd/kurt/generators::{jobs_table_sql}
 
 pub class Person

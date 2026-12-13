@@ -1,0 +1,77 @@
+# Runs the jobs in the queue, one at a time.
+#
+#   work { |job| {run(job), 5} }!               # until stop_workers
+#   work(once: true) { |job| {run(job), 5} }!   # until no job is due
+#
+# The worker runs inside the server, unless KURT_JOBS_IN_SERVER=0, or on its own
+# (`kurt jobs`, `./bin/app jobs`). The application's dispatcher, which the build
+# writes, is the block: it runs each job in a task of its own, so a job that
+# panics is reported and does not take the worker down.
+module jobs/worker
+
+import std/text
+import std/time::{Time}
+import std/random::{Random}
+import db/db/errors::{DBError}
+import support/environment::{env}
+import jobs/queue::{Claimed, claim, complete, failed}
+
+STOPPING = Atomic(Int32).new(0)
+
+# Asks every worker loop of this process to stop after the job it runs.
+pub def stop_workers : Nil
+  STOPPING.set(1)
+  nil
+end
+
+# Whether `stop_workers` was called.
+pub def stopping? : Bool
+  STOPPING.get == 1
+end
+
+WORKER_NAME = "worker-" + Random::Secure.hex(4)
+
+# Returns this process's name, as `locked_by` keeps it.
+pub def worker_name : String
+  WORKER_NAME
+end
+
+# Whether the server runs a worker of its own: unless KURT_JOBS_IN_SERVER=0,
+# and not in test.
+pub def in_server? : Bool
+  (Program.env("KURT_JOBS_IN_SERVER") || "1") != "0" && env != "test"
+end
+
+# Writes a line to the server's output, except in test.
+pub def log(line : String) : Nil
+  STDOUT.puts "[jobs] " + line unless env == "test"
+  nil
+end
+
+# Takes jobs and runs them until `stop_workers`, polling the queue every
+# *poll* milliseconds while it is empty; with *once*, until no job is due.
+# Returns how many ran. The block runs one job and returns why it failed, or
+# nil, and how many attempts its class allows.
+pub def work(once : Bool = false, poll : Int32 = 1000, & : Claimed -> Tuple(String?, Int32)) : Int32 | DBError
+  ran = 0
+  until stopping?
+    job = claim(worker_name)!
+    if job.nil?
+      break if once
+      sleep(poll)
+      next
+    end
+    started = Time.utc.to_unix_ms
+    error, attempts = yield job
+    took = (Time.utc.to_unix_ms - started).to_s + "ms"
+    if message = error
+      failed(job, message, attempts)!
+      log(job.job_class + " #" + job.id.to_s + " failed (attempt " + (job.attempts + 1).to_s + " of " + attempts.to_s + "): " + message)
+    else
+      complete(job)!
+      log(job.job_class + " #" + job.id.to_s + " done in " + took)
+    end
+    ran += 1
+  end
+  ran
+end

@@ -75,7 +75,7 @@ pub def controllers_imports : Array(String)
 end
 
 pub def jobs_imports : Array(String)
-  ["import std/text", "import std/time::{Time}", "import db/db/errors::{DBError}", "import kurt/jobs::*", "import kurt/support/locale::{t}"] + model_imports +
+  ["import std/text", "import std/time::{Time}", "import db/db/errors::{DBError}", "import kurt/jobs/job::*", "import kurt/jobs/queue::*", "import kurt/jobs/worker::*", "import kurt/support/locale::{t}"] + model_imports +
     ["import kurt/storage/attachments::*", "import kurt/storage/attached::*", "import kurt/mailers::{perform_delivery}", "import app/models::*", "import app/mailers::*"]
 end
 
@@ -92,7 +92,7 @@ pub def entry_imports : Array(String)
    "import web/iyi_web/security_headers::{SecurityHeadersHandler}", "import web/iyi_web/request_id::{RequestIdHandler}",
    "import web/iyi_web/config::{config}", "import kurt/support/locale::{set_locale}",
    "import kurt/databases/release::{run_database_command}", "import kurt/support/environment::{session_secret, production?}",
-   "import kurt/jobs::{in_server?, stop_workers}", "import app/jobs::{work_jobs}",
+   "import kurt/jobs/worker::{in_server?, stop_workers}", "import app/jobs::{work_jobs}",
    "import app/routes::*"]
 end
 
@@ -101,7 +101,7 @@ pub def test_imports : Array(String)
    "import web/iyi_web/harness::{http_request, form_request, routes, status_line, http_header, http_body}", "import kurt/testing/requests::{dispatch}", "import web/iyi_web/handler::{chain}", "import web/iyi_web/session::{SessionHandler}"] + model_imports +
     ["import kurt/controllers/authentication::{sign_in, sign_out}", "import app/models::*", "import app/routes::*",
      "import kurt/mailers::{deliveries, clear_deliveries, Message}", "import app/mailers::*",
-     "import kurt/jobs::{enqueued_jobs, failed_jobs, clear_jobs, make_jobs_due}", "import app/jobs::*",
+     "import kurt/jobs/queue::{enqueued_jobs, failed_jobs, clear_jobs, make_jobs_due}", "import app/jobs::*",
      "import app/fixtures::*"]
 end
 

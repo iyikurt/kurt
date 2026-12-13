@@ -1,0 +1,151 @@
+# Keeps jobs in the `kurt_jobs` table: puts them in, takes the next one, and
+# records how it went.
+#
+#   enqueue("WelcomeJob", "[7]", wait: 300)!    # the job's id
+#   job = claim("worker-1")!                    # the next job due, or nil
+#   complete(job)! / failed(job, "why", 5)!
+#
+# `kurt generate job` writes the table's migration (cmd/kurt/generators.iyi).
+#
+# `claim` uses FOR UPDATE SKIP LOCKED on PostgreSQL, so several workers share
+# the queue. A failed job is tried again after 3, 18, 83, 258... seconds
+# (attempts⁴ + 2) until its attempts are spent. Then it stays, with `failed_at`
+# and its last error.
+#
+# Tests read the queue with `enqueued_jobs`, `failed_jobs`, `clear_jobs` and
+# `make_jobs_due`.
+module jobs/queue
+
+import std/text
+import std/time::{Time}
+import db/db/errors::{DBError}
+import db/db/value::{DBValue}
+import databases/datasource::{database, placeholders, postgres?}
+import models/transactions::{Transaction, session_for}
+
+def write(sql : String, args : Array(DBValue), on : Transaction? = nil) : Int64 | DBError
+  session_for(on).exec(placeholders(sql), args: args)!.rows_affected
+end
+
+# Puts a job in the queue, to run *wait* seconds from now, and returns its id.
+# In *on*, it is enqueued only if that transaction commits.
+pub def enqueue(job_class : String, arguments : String, queue : String = "default", wait : Int32 = 0, on : Transaction? = nil) : Int64 | DBError
+  now = Time.utc.to_unix
+  values = [queue.as(DBValue), job_class.as(DBValue), arguments.as(DBValue), (now + wait).as(DBValue), now.as(DBValue)]
+  sql = placeholders("INSERT INTO kurt_jobs (queue, job_class, arguments, run_at, created_at) VALUES (?, ?, ?, ?, ?) RETURNING id")
+  session_for(on).query_one(sql, args: values, as: Int64)
+end
+
+# A job the worker took.
+pub class Claimed
+  getter id : Int64
+  getter job_class : String
+  getter arguments : String
+  getter attempts : Int64
+
+  def initialize(@id : Int64, @job_class : String, @arguments : String, @attempts : Int64)
+  end
+end
+
+# A job left locked this long was taken by a worker that stopped: it is
+# taken again.
+STALE_AFTER = 900
+
+# Takes the next job due and marks it as *worker*'s. Returns nil when there is
+# none.
+pub def claim(worker : String) : Claimed | Nil | DBError
+  now = Time.utc.to_unix
+  pick = "SELECT id FROM kurt_jobs WHERE failed_at IS NULL AND run_at <= ? AND (locked_at IS NULL OR locked_at < ?) ORDER BY run_at, id LIMIT 1"
+  pick += " FOR UPDATE SKIP LOCKED" if postgres?
+  sql = placeholders("UPDATE kurt_jobs SET locked_at = ?, locked_by = ? WHERE id = (" + pick + ") RETURNING id, job_class, arguments, attempts")
+  args = [now.as(DBValue), worker.as(DBValue), now.as(DBValue), (now - STALE_AFTER).as(DBValue)]
+  rows = database.query_all(sql, args: args) do |rs|
+    id = rs.read(Int64)
+    name = rs.read(String)
+    arguments = rs.read(String)
+    attempts = rs.read(Int64)
+    if id.is_a?(Int64) && name.is_a?(String) && arguments.is_a?(String) && attempts.is_a?(Int64)
+      Claimed.new(id, name, arguments, attempts)
+    else
+      nil
+    end
+  end!
+  rows.empty? ? nil : rows[0]
+end
+
+# Deletes a job that ran.
+pub def complete(job : Claimed) : Nil | DBError
+  write("DELETE FROM kurt_jobs WHERE id = ?", [job.id.as(DBValue)])!
+  nil
+end
+
+# Returns the seconds to wait after *attempts* failures: attempts⁴ + 2.
+pub def backoff(attempts : Int64) : Int64
+  attempts * attempts * attempts * attempts + 2
+end
+
+# Records that a job failed. It is tried again after a while or, once its
+# attempts are spent, kept as failed with its error.
+pub def failed(job : Claimed, error : String, max_attempts : Int32) : Nil | DBError
+  attempts = job.attempts + 1
+  now = Time.utc.to_unix
+  if attempts >= max_attempts
+    write("UPDATE kurt_jobs SET attempts = ?, failed_at = ?, last_error = ?, locked_at = NULL, locked_by = NULL WHERE id = ?",
+      [attempts.as(DBValue), now.as(DBValue), error.as(DBValue), job.id.as(DBValue)])!
+  else
+    write("UPDATE kurt_jobs SET attempts = ?, run_at = ?, last_error = ?, locked_at = NULL, locked_by = NULL WHERE id = ?",
+      [attempts.as(DBValue), (now + backoff(attempts)).as(DBValue), error.as(DBValue), job.id.as(DBValue)])!
+  end
+  nil
+end
+
+# A job in the queue, as a test reads it.
+pub class Enqueued
+  getter id : Int64
+  getter job_class : String
+  getter arguments : String
+  getter attempts : Int64
+  getter run_at : Int64
+  getter last_error : String?
+  getter failed : Bool
+
+  def initialize(@id : Int64, @job_class : String, @arguments : String, @attempts : Int64, @run_at : Int64, @last_error : String?, @failed : Bool)
+  end
+end
+
+def listed(where : String) : Array(Enqueued) | DBError
+  database.query_all("SELECT id, job_class, arguments, attempts, run_at, last_error, failed_at FROM kurt_jobs WHERE " + where + " ORDER BY id") do |rs|
+    id = rs.read(Int64)
+    name = rs.read(String)
+    arguments = rs.read(String)
+    attempts = rs.read(Int64)
+    run_at = rs.read(Int64)
+    error = rs.read(String?)
+    failed_at = rs.read(Int64?)
+    Enqueued.new(id.as(Int64), name.as(String), arguments.as(String), attempts.as(Int64), run_at.as(Int64),
+      error.is_a?(String) ? error : nil, failed_at.is_a?(Int64))
+  end
+end
+
+# Returns the jobs that wait, oldest first.
+pub def enqueued_jobs : Array(Enqueued) | DBError
+  listed("failed_at IS NULL")
+end
+
+# Returns the jobs whose attempts are spent.
+pub def failed_jobs : Array(Enqueued) | DBError
+  listed("failed_at IS NOT NULL")
+end
+
+# Empties the queue, so a test starts from none.
+pub def clear_jobs : Nil | DBError
+  write("DELETE FROM kurt_jobs", [] of DBValue)!
+  nil
+end
+
+# Makes every waiting job due now, so a test can run one enqueued with `wait:`
+# or one waiting to be tried again.
+pub def make_jobs_due : Nil | DBError
+  write("UPDATE kurt_jobs SET run_at = ? WHERE failed_at IS NULL", [Time.utc.to_unix.as(DBValue)])!
+  nil
+end

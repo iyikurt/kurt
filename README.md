@@ -1399,7 +1399,10 @@ The model, fixture, authentication, jobs and storage tests pass on both SQLite a
 | `storage/attachments.iyi` | the `kurt_attachments` table, the files on disk |
 | `storage/content_type.iyi` | a file's type from its first bytes, and how it may be served |
 | `storage/routes.iyi` | `/files/...` |
-| `jobs.iyi` | `Job`, `perform_later`, the `kurt_jobs` queue, the worker loop |
+| `jobs/job.iyi` | `Job`: `perform_later`, `perform_now` |
+| `jobs/arguments.iyi` | a job's arguments to JSON and back |
+| `jobs/queue.iyi` | the `kurt_jobs` table: enqueue, claim, retry |
+| `jobs/worker.iyi` | the loop that runs jobs |
 | `mailers.iyi`, `mail_views.iyi` | mailers, `deliveries`, SMTP; the program that finds a mail's views at compile time |
 | `support/json_writer.iyi` | the JSON that `json(data)` writes |
 | `support/locale.iyi` | `t`, `set_locale`, Kurt's English messages |
