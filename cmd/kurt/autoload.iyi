@@ -56,7 +56,7 @@ end
 
 pub def models_imports : Array(String)
   ["import std/text", "import std/time::{Time}", "import std/regex::{Regex}"] + model_imports +
-    ["import kurt/models/authentication::*", "import kurt/storage::*", "import kurt/support/locale::{t}", "import app/locales"]
+    ["import kurt/models/authentication::*", "import kurt/storage/attachments::*", "import kurt/storage/attached::*", "import kurt/support/locale::{t}", "import app/locales"]
 end
 
 pub def mailers_imports : Array(String)
@@ -71,18 +71,18 @@ pub def controllers_imports : Array(String)
    "import kurt/controllers/errors::*", "import kurt/controllers/controller::*", "import kurt/controllers/filters::*",
    "import kurt/controllers/rendering::*", "import kurt/controllers/authentication::*", "import kurt/support/locale::{t, model_name}",
    "import kurt/controllers/error_pages::{json_request?}", "import kurt/views/helpers::*"] + model_imports +
-    ["import kurt/models/authentication::*", "import kurt/models/authentication/rate_limit::{rate_limited?}", "import kurt/storage::*", "import app/models::*", "import app/mailers::*", "import app/jobs::*"]
+    ["import kurt/models/authentication::*", "import kurt/models/authentication/rate_limit::{rate_limited?}", "import kurt/storage/attachments::*", "import kurt/storage/attached::*", "import app/models::*", "import app/mailers::*", "import app/jobs::*"]
 end
 
 pub def jobs_imports : Array(String)
   ["import std/text", "import std/time::{Time}", "import db/db/errors::{DBError}", "import kurt/jobs::*", "import kurt/support/locale::{t}"] + model_imports +
-    ["import kurt/storage::*", "import kurt/mailers::{perform_delivery}", "import app/models::*", "import app/mailers::*"]
+    ["import kurt/storage/attachments::*", "import kurt/storage/attached::*", "import kurt/mailers::{perform_delivery}", "import app/models::*", "import app/mailers::*"]
 end
 
 pub def routes_imports : Array(String)
   ["import web/iyi_web/router::{Router}", "import kurt/controllers/routing::*",
    "import kurt/controllers/authentication::{authentication_for}", "import kurt/controllers/error_pages::{install_error_pages}",
-   "import kurt/storage::{install_file_routes}", "import app/controllers::*"]
+   "import kurt/storage/routes::{install_file_routes}", "import app/controllers::*"]
 end
 
 pub def entry_imports : Array(String)

@@ -1,0 +1,181 @@
+# Attaches uploaded files to a model: `has_one_attached`, `has_many_attached`.
+#
+#   class User < ApplicationRecord
+#     has_one_attached :avatar, content_types: ["image/png", "image/jpeg"], max_size: 5_000_000
+#     has_many_attached :documents
+#   end
+#
+#   # a controller, from a form with `f.file_field :avatar` (form_with sets multipart)
+#   @user.avatar = uploaded_file(:user, :avatar)      # nil when none was chosen: the old one stays
+#   if @user.update(user_params)! ...                 # validated with the record, attached after it saves
+#
+#   user.avatar.attached?!                            # Bool | DBError
+#   user.avatar.url?                                  # "/files/<key>/me.png", or nil; for views
+#   user.avatar.attach(upload)!                       # at once: an iyi-web FileUpload, or data
+#   user.avatar.purge!
+#   user.documents.all!                               # Array(Attachment)
+#
+# The files are kept by storage/attachments.iyi and served by
+# storage/routes.iyi.
+module storage/attached
+
+import std/text
+import db/db/errors::{DBError}
+import web/iyi_web/multipart::{FileUpload}
+import models/transactions::{Transaction}
+import storage/attachments::{Attachment}
+
+# What the macros expand to names these.
+pub import web/iyi_web/multipart
+pub import models/errors
+pub import storage/attachments
+
+# What `user.avatar` returns: the one file attached under a name.
+pub class AttachedOne
+  getter record_type : String
+  getter record_id : Int64
+  getter name : String
+
+  def initialize(@record_type : String, @record_id : Int64, @name : String)
+  end
+
+  # Returns the attachment, or nil.
+  def attachment : Attachment | Nil | DBError
+    found = ::Kurt::Storage::Attachments.attachments_of(@record_type, @record_id, @name)!
+    found.empty? ? nil : found.last
+  end
+
+  def attached? : Bool | DBError
+    !attachment!.nil?
+  end
+
+  # Returns its URL, or nil when there is none (or it could not be read): for a
+  # view, which has no `!`.
+  def url? : String?
+    found = attachment
+    found.is_a?(Attachment) ? found.url : nil
+  end
+
+  # Attaches *upload*, replacing what was attached.
+  def attach(upload : FileUpload, on : Transaction? = nil) : Attachment | DBError
+    old = ::Kurt::Storage::Attachments.attachments_of(@record_type, @record_id, @name)!
+    stored = ::Kurt::Storage::Attachments.store(@record_type, @record_id, @name, upload, on)!
+    ::Kurt::Storage::Attachments.purge(old, on)!
+    stored
+  end
+
+  # Attaches *data* as a file named *filename*.
+  def attach(data : String, filename : String, content_type : String = "", on : Transaction? = nil) : Attachment | DBError
+    old = ::Kurt::Storage::Attachments.attachments_of(@record_type, @record_id, @name)!
+    clean = ::Kurt::Storage::Attachments.clean_filename(filename)
+    stored = ::Kurt::Storage::Attachments.store(@record_type, @record_id, @name, data, clean, ::Kurt::Storage::Attachments.type_of(clean, content_type), on)!
+    ::Kurt::Storage::Attachments.purge(old, on)!
+    stored
+  end
+
+  def purge(on : Transaction? = nil) : Nil | DBError
+    ::Kurt::Storage::Attachments.purge(::Kurt::Storage::Attachments.attachments_of(@record_type, @record_id, @name)!, on)
+  end
+end
+
+# What `user.documents` returns: the files attached under a name.
+pub class AttachedMany
+  getter record_type : String
+  getter record_id : Int64
+  getter name : String
+
+  def initialize(@record_type : String, @record_id : Int64, @name : String)
+  end
+
+  def all : Array(Attachment) | DBError
+    ::Kurt::Storage::Attachments.attachments_of(@record_type, @record_id, @name)
+  end
+
+  # Returns the attachments, or none when they could not be read: for a view.
+  def all? : Array(Attachment)
+    found = all
+    found.is_a?(Array(Attachment)) ? found : [] of Attachment
+  end
+
+  def attached? : Bool | DBError
+    !all!.empty?
+  end
+
+  def count : Int32 | DBError
+    all!.size
+  end
+
+  # Adds *upload* to the others.
+  def attach(upload : FileUpload, on : Transaction? = nil) : Attachment | DBError
+    ::Kurt::Storage::Attachments.store(@record_type, @record_id, @name, upload, on)
+  end
+
+  def attach(data : String, filename : String, content_type : String = "", on : Transaction? = nil) : Attachment | DBError
+    clean = ::Kurt::Storage::Attachments.clean_filename(filename)
+    ::Kurt::Storage::Attachments.store(@record_type, @record_id, @name, data, clean, ::Kurt::Storage::Attachments.type_of(clean, content_type), on)
+  end
+
+  def purge(on : Transaction? = nil) : Nil | DBError
+    ::Kurt::Storage::Attachments.purge(all!, on)
+  end
+end
+
+# `has_one_attached :avatar`: `user.avatar` (an AttachedOne), and
+# `user.avatar = upload`, kept until the record saves and attached then.
+# `content_types:` and `max_size:` (bytes) are checked with the record's
+# validations. The attachment goes when the record is destroyed.
+pub macro has_one_attached(name, content_types = nil, max_size = nil)
+  ::Kurt::Storage::Attached.__kurt_attached({{ name }}, ::Kurt::Storage::Attached::AttachedOne, {{ content_types }}, {{ max_size }})
+end
+
+# `has_many_attached :documents`: `user.documents` (an AttachedMany), and
+# `user.documents = [uploads]`, added when the record saves.
+pub macro has_many_attached(name, content_types = nil, max_size = nil)
+  ::Kurt::Storage::Attached.__kurt_attached({{ name }}, ::Kurt::Storage::Attached::AttachedMany, {{ content_types }}, {{ max_size }})
+end
+
+# Generated code calls this; applications do not.
+pub macro __kurt_attached(name, proxy, content_types, max_size)
+  {% field = name.id %}
+  @[::Db::Serializable::DBField(ignore: true)]
+  @__kurt_pending_{{ field }} : Array(::IyiWeb::Multipart::FileUpload)? = nil
+
+  def {{ field }} : {{ proxy }}
+    {{ proxy }}.new(self.class.model_name, @id, {{ field.stringify }})
+  end
+
+  # The upload the next save attaches; nil leaves what is there.
+  def {{ field }}=(upload : ::IyiWeb::Multipart::FileUpload?) : Nil
+    @__kurt_pending_{{ field }} = upload ? [upload] : nil
+    nil
+  end
+
+  def {{ field }}=(uploads : Array(::IyiWeb::Multipart::FileUpload)) : Nil
+    @__kurt_pending_{{ field }} = uploads.empty? ? nil : uploads
+    nil
+  end
+
+  def __kurt_check_{{ field }}(errors : ::Kurt::Models::Errors::Errors) : Nil
+    if pending = @__kurt_pending_{{ field }}
+      pending.each do |upload|
+        ::Kurt::Storage::Attachments.check_upload(errors, {{ field.stringify }}, upload, {{ content_types }}{% if content_types %} of String{% end %}, {{ max_size ? (max_size.stringify + "_i64").id : nil }})
+      end
+    end
+  end
+
+  def __kurt_attach_{{ field }} : Nil | ::Db::Errors::DBError
+    if pending = @__kurt_pending_{{ field }}
+      @__kurt_pending_{{ field }} = nil
+      pending.each { |upload| {{ field }}.attach(upload, current_transaction)! }
+    end
+    nil
+  end
+
+  def __kurt_purge_{{ field }} : Nil | ::Db::Errors::DBError
+    {{ field }}.purge(current_transaction)
+  end
+
+  # `derive model` calls every `__kurt_check_*`, `__kurt_attach_*` and
+  # `__kurt_purge_*` a model has: when it validates, after it saves (before
+  # after_save), after it is destroyed.
+end

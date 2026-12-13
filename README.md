@@ -1390,7 +1390,9 @@ The model, fixture, authentication, jobs and storage tests pass on both SQLite a
 | `views/helpers.iyi` | view helpers |
 | `views/forms.iyi` | `form_with`'s form builder |
 | `cmd/kurt/authentication_generators.iyi` | `kurt generate authentication`, and the controllers, views, mails and routes Kurt ships |
-| `storage.iyi` | `has_one_attached`, `has_many_attached`, disk storage, `/files/...` |
+| `storage/attached.iyi` | `has_one_attached`, `has_many_attached` |
+| `storage/attachments.iyi` | the `kurt_attachments` table, the files on disk |
+| `storage/routes.iyi` | `/files/...` |
 | `jobs.iyi` | `Job`, `perform_later`, the `kurt_jobs` queue, the worker loop |
 | `mailers.iyi`, `mail_views.iyi` | mailers, `deliveries`, SMTP; the program that finds a mail's views at compile time |
 | `support/json_writer.iyi` | the JSON that `json(data)` writes |

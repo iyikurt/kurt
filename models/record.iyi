@@ -491,7 +491,7 @@ pub macro model(declaration)
     \{% if @type.has_method?("__kurt_password_checks") %}
       __kurt_password_checks(found)
     \{% end %}
-    # has_one_attached's checks (storage.iyi), one per attachment.
+    # has_one_attached's checks (storage/attached.iyi), one per attachment.
     \{% for m in @type.methods.select { |m| m.name.starts_with?("__kurt_check_") } %}
       \{{ m.name.id }}(found)
     \{% end %}

@@ -1,0 +1,179 @@
+# Keeps uploaded files: a row of `kurt_attachments` and a file on disk.
+#
+#   kept = store("User", user.id, "avatar", upload)!
+#   kept.url                        # "/files/<key>/me.png"
+#   attachments_of("User", user.id, "avatar")!
+#   purge([kept])!
+#
+# The row says which model, record and name a file belongs to, and its key,
+# name, type and size. The file is under `storage/` (KURT_STORAGE), named by its
+# key. `kurt generate attachments` writes the table's migration; a scaffold
+# field `avatar:attachment` does too.
+#
+# Models use this through storage/attached.iyi, and storage/routes.iyi serves
+# the files.
+module storage/attachments
+
+import std/text
+import std/time::{Time}
+import std/file::{File}
+import std/dir::{Dir}
+import std/file_utils::{FileUtils}
+import std/random::{Random}
+import std/uri::{URI}
+import db/db/core
+import db/db/errors::{DBError}
+import db/db/value::{DBValue}
+import web/iyi_web/multipart::{FileUpload}
+import databases/datasource::{placeholders}
+import models/errors::{Errors}
+import models/transactions::{Transaction, session_for}
+import support/locale::{t}
+
+# Returns where files are kept: KURT_STORAGE, or `storage` beside the application.
+pub def storage_root : String
+  root = Program.env("KURT_STORAGE") || ""
+  root.empty? ? "storage" : root.rstrip("/")
+end
+
+# A file attached to a record.
+pub class Attachment
+  getter id : Int64
+  getter key : String
+  getter filename : String
+  getter content_type : String
+  getter byte_size : Int64
+
+  def initialize(@id : Int64, @key : String, @filename : String, @content_type : String, @byte_size : Int64)
+  end
+
+  # Returns the address the application serves it at.
+  def url : String
+    "/files/" + @key + "/" + URI.encode_path_segment(@filename.empty? ? "file" : @filename)
+  end
+
+  # Returns where the file is on disk.
+  def path : String
+    ::Kurt::Storage::Attachments.path_for(@key)
+  end
+
+  # Returns the file's bytes.
+  def read : String
+    File.read(path)
+  end
+
+  def image? : Bool
+    @content_type.starts_with?("image/")
+  end
+end
+
+# Returns `storage/ab/cd/abcd...`: two levels, so no directory holds them all.
+pub def path_for(key : String) : String
+  storage_root + "/" + key[0, 2] + "/" + key[2, 2] + "/" + key
+end
+
+# Returns the type the browser sent, or what the file's name says when it sent
+# none.
+pub def type_of(filename : String, given : String) : String
+  return given unless given.empty? || given == "application/octet-stream"
+  lower = filename.downcase
+  {".png" => "image/png", ".jpg" => "image/jpeg", ".jpeg" => "image/jpeg", ".gif" => "image/gif", ".webp" => "image/webp",
+   ".svg" => "image/svg+xml", ".pdf" => "application/pdf", ".txt" => "text/plain", ".csv" => "text/csv",
+   ".mp4" => "video/mp4", ".mp3" => "audio/mpeg", ".zip" => "application/zip"}.each do |ext, type|
+    return type if lower.ends_with?(ext)
+  end
+  given.empty? ? "application/octet-stream" : given
+end
+
+# Returns a file name without a path, control characters or quotes: what the
+# browser sent can be `../../etc/passwd`.
+pub def clean_filename(name : String) : String
+  base = name.split("/").last.split("\\").last
+  cleaned = String.build do |io|
+    base.each_char { |c| io << c unless c.ord < 32 || c == '"' || c == '\'' }
+  end
+  cleaned = cleaned.strip
+  cleaned.empty? || cleaned == "." || cleaned == ".." ? "file" : cleaned
+end
+
+def read_attachments(sql : String, args : Array(DBValue), on : Transaction? = nil) : Array(Attachment) | DBError
+  reader = ->(rs : ::Db::Core::ResultSet) do
+    id = rs.read(Int64)
+    key = rs.read(String)
+    filename = rs.read(String)
+    type = rs.read(String)
+    size = rs.read(Int64)
+    Attachment.new(id.as(Int64), key.as(String), filename.as(String), type.as(String), size.as(Int64))
+  end
+  session_for(on).query_all(placeholders(sql), args: args) { |rs| reader.call(rs) }
+end
+
+COLUMNS = "id, key, filename, content_type, byte_size"
+
+# Returns the attachments of a record under *name*, oldest first.
+pub def attachments_of(record_type : String, record_id : Int64, name : String) : Array(Attachment) | DBError
+  read_attachments("SELECT " + COLUMNS + " FROM kurt_attachments WHERE record_type = ? AND record_id = ? AND name = ? ORDER BY id",
+    [record_type.as(DBValue), record_id.as(DBValue), name.as(DBValue)])
+end
+
+# Returns the attachment with this key, or nil.
+pub def find_by_key(key : String) : Attachment | Nil | DBError
+  found = read_attachments("SELECT " + COLUMNS + " FROM kurt_attachments WHERE key = ?", [key.as(DBValue)])!
+  found.empty? ? nil : found[0]
+end
+
+# Keeps *data* as a new attachment of the record: the file first, then its
+# row.
+pub def store(record_type : String, record_id : Int64, name : String, data : String, filename : String, content_type : String, on : Transaction? = nil) : Attachment | DBError
+  key = Random::Secure.hex(24)
+  path = path_for(key)
+  Dir.mkdir_p(File.dirname(path))
+  File.write(path, data)
+  insert_attachment(record_type, record_id, name, key, filename, content_type, data.bytesize.to_i64, on)
+end
+
+# Keeps an upload as it came, its temporary file copied into storage.
+pub def store(record_type : String, record_id : Int64, name : String, upload : FileUpload, on : Transaction? = nil) : Attachment | DBError
+  key = Random::Secure.hex(24)
+  path = path_for(key)
+  Dir.mkdir_p(File.dirname(path))
+  FileUtils.cp(upload.path, path)
+  filename = clean_filename(upload.filename)
+  insert_attachment(record_type, record_id, name, key, filename, type_of(filename, upload.content_type), upload.size.to_i64, on)
+end
+
+def insert_attachment(record_type : String, record_id : Int64, name : String, key : String, filename : String, content_type : String, size : Int64, on : Transaction?) : Attachment | DBError
+  sql = placeholders("INSERT INTO kurt_attachments (record_type, record_id, name, key, filename, content_type, byte_size, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id")
+  args = [record_type.as(DBValue), record_id.as(DBValue), name.as(DBValue), key.as(DBValue), filename.as(DBValue),
+          content_type.as(DBValue), size.as(DBValue), Time.utc.to_unix.as(DBValue)]
+  id = session_for(on).query_one(sql, args: args, as: Int64)
+  if id.is_a?(DBError)
+    File.delete(path_for(key)) if File.exists?(path_for(key))
+    return id
+  end
+  Attachment.new(id, key, filename, content_type, size)
+end
+
+# Deletes attachments: their rows, then their files.
+pub def purge(attachments : Array(Attachment), on : Transaction? = nil) : Nil | DBError
+  attachments.each do |attachment|
+    sql = placeholders("DELETE FROM kurt_attachments WHERE id = ?")
+    args = [attachment.id.as(DBValue)]
+    session_for(on).exec(sql, args: args)!
+    File.delete(attachment.path) if File.exists?(attachment.path)
+  end
+  nil
+end
+
+# Adds an error for what a pending upload breaks: a type not allowed, a file
+# too large.
+pub def check_upload(errors : Errors, name : String, upload : FileUpload?, types : Array(String)?, max_size : Int64?) : Nil
+  return if upload.nil?
+  type = type_of(clean_filename(upload.filename), upload.content_type)
+  if allowed = types
+    errors.add(name, t("errors.content_type", types: allowed.join(", "))) unless allowed.includes?(type)
+  end
+  if limit = max_size
+    errors.add(name, t("errors.file_too_large", count: limit)) if upload.size.to_i64 > limit
+  end
+end

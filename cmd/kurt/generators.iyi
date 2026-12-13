@@ -811,7 +811,7 @@ pub def jobs_table_sql(postgres : Bool) : String
     "  last_error TEXT,\n  created_at " + int + " NOT NULL\n);\nCREATE INDEX kurt_jobs_due ON kurt_jobs (run_at);\n"
 end
 
-# The table attachments are kept in (storage.iyi).
+# The table attachments are kept in (storage/attachments.iyi).
 pub def attachments_migration(postgres : Bool) : String
   id = postgres ? "BIGSERIAL PRIMARY KEY" : "INTEGER PRIMARY KEY"
   int = postgres ? "BIGINT" : "INTEGER"

@@ -46,7 +46,8 @@ pub import web/iyi_web/templates
 pub import controllers/strong_parameters
 pub import views/helpers
 pub import views/forms
-pub import storage
+pub import storage/attachments
+pub import storage/attached
 pub import controllers/errors
 
 pub class Controller

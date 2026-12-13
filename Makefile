@@ -49,6 +49,6 @@ test-pg:
 	DATABASE_URL="$(PG_URL)" $(IYI) run test/testing/fixtures_test.iyi
 	DATABASE_URL="$(PG_URL)" $(IYI) run test/models/authentication_test.iyi
 	DATABASE_URL="$(PG_URL)" $(IYI) run test/jobs/jobs_test.iyi
-	DATABASE_URL="$(PG_URL)" $(IYI) run test/controllers/storage_test.iyi
+	DATABASE_URL="$(PG_URL)" $(IYI) run test/storage/storage_test.iyi
 
 .PHONY: install test test-pg

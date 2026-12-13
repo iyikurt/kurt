@@ -1,0 +1,53 @@
+# Serves attached files at `/files/<key>/<filename>`.
+#
+#   install_file_routes router    # every application's routes do this
+#
+# The key is 24 random bytes in hex, so a URL cannot be guessed, but anyone who
+# has it can fetch the file. Put files that need a signed-in user behind an
+# action of your own (`send_file attachment.path`).
+#
+# Images, PDFs, audio, video and plain text are shown in the browser. Anything
+# else, HTML and SVG included, is sent as a download, so an upload cannot run
+# script on the application's origin.
+module storage/routes
+
+import std/text
+import db/db/errors::{DBError}
+import web/iyi_web/router::{Router}
+import storage/attachments::{Attachment, find_by_key}
+
+# Whether a browser may show this type in the page.
+pub def inline?(content_type : String) : Bool
+  return false if content_type.includes?("svg") || content_type.includes?("html") || content_type.includes?("xml")
+  content_type.starts_with?("image/") || content_type.starts_with?("video/") || content_type.starts_with?("audio/") ||
+    content_type == "application/pdf" || content_type == "text/plain"
+end
+
+# Whether *key* is 48 hex digits, as `store` makes them.
+pub def key?(key : String) : Bool
+  return false unless key.size == 48
+  key.each_char { |c| return false unless (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') }
+  true
+end
+
+# Adds GET /files/:key/:filename. It shows a file in the browser when `inline?`
+# allows its type, and sends it as a download when not.
+pub def install_file_routes(router : Router) : Nil
+  router.get "/files/:key/:filename", summary: "attached files" do |env|
+    key = env.params.url["key"]
+    found = key?(key) ? find_by_key(key) : nil
+    case found
+    in Attachment
+      env.response.headers["Cache-Control"] = "private, max-age=3600"
+      env.send_file(found.path, found.content_type, found.filename, inline?(found.content_type) ? "inline" : "attachment")
+      ""
+    in Nil
+      env.response.status_code = 404
+      "not found"
+    in DBError
+      env.response.status_code = 503
+      "unavailable"
+    end
+  end
+  nil
+end
