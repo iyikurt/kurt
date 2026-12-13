@@ -30,6 +30,12 @@ application's `iyi.mod` to its version.
   as downloads, as every type but images and PDFs is now. HTML, XML, SVG and
   JavaScript are sent as `application/octet-stream`, so an `<img>` no longer
   shows an uploaded SVG.
+- **Security:** `link_to`, `button_to` and `form_with` no longer write a
+  `javascript:` address, or any scheme but `http`, `https`, `mailto` and `tel`.
+  Such an address, shown to another user, ran a script in their session.
+  **Breaking:** wrap another scheme the application itself writes in `raw(...)`,
+  and a hand-written `href` in `safe_url(...)`.
+- **Security:** a form that goes to another site no longer carries the CSRF token.
 - The AGENTS.md of a new application has a Security section.
 - The README is an introduction; its chapters are the guides in
   [docs/guides](docs/guides/README.md).

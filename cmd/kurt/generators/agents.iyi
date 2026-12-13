@@ -209,7 +209,8 @@ pub def agents_md(app : String) : String
   Kurt closes the common holes by default; these rules keep code you write from opening them again.
 
   - Views: `<%= %>` escapes. Use `raw(x)` only on HTML the application built itself, never on
-    anything a person typed, uploaded or sent in a request.
+    anything a person typed, uploaded or sent in a request. `link_to`, `button_to` and `form_with`
+    refuse a `javascript:` address; in a tag written by hand use `href="<%= safe_url(user.website) %>"`.
   - SQL: reach the database through models and queries (`where(published: true)`, `find`). A
     fragment of SQL takes its values as `?` placeholders (`having("COUNT(*) > ?", [1])`); never
     join a request's text into a SQL string.

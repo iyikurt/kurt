@@ -3,6 +3,9 @@ module test/controllers/controller_test
 import std/text
 import db/db/errors::{DBError}
 import web/iyi_web/router::{Router, RouteHandler}
+import web/iyi_web/handler::{chain}
+import web/iyi_web/templates::{raw}
+import web/iyi_web/session::{SessionHandler}
 import web/iyi_web/harness::{http_request, form_request}
 import testing/requests::{dispatch}
 import databases/datasource::{database}
@@ -38,7 +41,7 @@ class ApplicationController < Controller
 end
 
 class PostsController < ApplicationController
-  before_action :require_login, except: [:index, :show, :hello, :helpers, :form]
+  before_action :require_login, except: [:index, :show, :hello, :helpers, :urls, :form]
   before_action :set_post, only: [:show, :destroy]
 
   @post : Post = Post.new
@@ -69,6 +72,10 @@ class PostsController < ApplicationController
 
   def hello
     "hello " + params[:name]
+  end
+
+  def urls
+    render "posts/urls", layout: false
   end
 
   def helpers
@@ -154,6 +161,7 @@ def routes : Router
   resources "posts", PostsController
   get "/hello/:name", PostsController, :hello
   get "/helpers", PostsController, :helpers
+  get "/urls", PostsController, :urls
   get "/form", PostsController, :form
   get "/daisy", DaisyController, :index
   get "/open", OpenController, :open
@@ -255,6 +263,28 @@ assert body.split("First</li>").size == 3
 assert body.includes?("<p>a note &amp; more</p>")
 assert body.includes?("true")
 Post.delete_all.as(Int64)
+
+# an address a person typed: no scheme but a page's own reaches the markup
+signed = chain([SessionHandler.new("kurt test session secret, at least 32 bytes"), RouteHandler.new(routes)])
+urls = ->(url : String) do
+  request = http_request("GET", "/urls", query: "url=" + url)
+  request.headers["Host"] = "blog.example"
+  dispatch(signed, request).response.body
+end
+["javascript:alert(1)", "JavaScript:alert(1)", "java%09script:alert(1)", "%01%20javascript:alert(1)", "data:text/html,x"].each do |url|
+  body = urls.call(url)
+  assert !body.downcase.includes?("script:") && !body.includes?("data:")
+  assert body.split("=\"about:invalid#unsafe-url\"").size == 5
+  assert !body.includes?("authenticity_token")
+end
+assert urls.call("/posts/1").includes?(%(<a href="/posts/1">site</a>))
+assert urls.call("/posts/1").includes?(%(<a href="sms:+905551234567">trusted</a>))
+# the CSRF token goes to this site's three forms, and to no other site's
+assert urls.call("/posts/1").split("authenticity_token").size == 4
+assert urls.call("https://blog.example/posts").split("authenticity_token").size == 4
+assert urls.call("https://evil.example/posts").includes?(%(action="https://evil.example/posts"))
+assert !urls.call("https://evil.example/posts").includes?("authenticity_token")
+assert !urls.call("//evil.example/posts").includes?("authenticity_token")
 
 # form_with: a new record posts to /posts, in the post scope
 body = dispatch(app, "GET", "/form").response.body

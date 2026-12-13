@@ -2,6 +2,7 @@ module test/views/helpers_test
 
 import std/text
 import std/time::{Time}
+import web/iyi_web/templates::{SafeHTML}
 import views/helpers::*
 
 assert truncate("Hello world", length: 8) == "Hello..."
@@ -30,5 +31,30 @@ assert time_ago_in_words(now - Time::Span.new(days: 600), now) == "over 1 year"
 assert simple_format("One\ntwo\n\nThree <b>").to_s == "<p>One<br>\ntwo</p>\n<p>Three &lt;b&gt;</p>"
 assert simple_format("").to_s == ""
 assert attributes_html(class: "btn", disabled: true, hidden: false, data_turbo: false, title: nil) == %( class="btn" disabled data-turbo="false")
+
+# safe_url: paths and the schemes a page links to are left as they are
+["/posts/1", "posts", "", "#top", "?q=a:b", "posts?at=10:30", "/at/10:30", "#a:b", "//cdn.example.com/x", "/\u011f\u00fc:x", "\u011f/a:b",
+ "https://example.com/a:b", "HTTP://example.com", "mailto:ada@example.com", "tel:+905551234567"].each do |url|
+  assert safe_url(url) == url
+end
+# every other scheme, also as a browser would still read it
+["javascript:alert(1)", "JavaScript:alert(1)", " javascript:alert(1)", "\u0001 javascript:alert(1)", "java\tscript:alert(1)",
+ "java\nscript:alert(1)", "\njava\r\nscript\t:alert(1)", "javascript:/x", "javascript://example.com/%0aalert(1)", "\u00a0javascript:x",
+ "data:text/html,<script>alert(1)</script>", "vbscript:x", "\u00e7:\u011f", "javascript:\u011f/", "blob:https://example.com/1", "file:///etc/passwd", ":x"].each do |url|
+  assert safe_url(url) == "about:invalid#unsafe-url"
+end
+assert safe_url(SafeHTML.new("sms:+905551234567")) == "sms:+905551234567"
+
+# own_url?: what a browser takes to this host, and nothing else
+["/posts", "posts", "", "?q=1", "http://blog.example/x", "https://BLOG.example", "https://blog.example?x", "/\u011f\u00fc"].each do |url|
+  assert own_url?(url, "blog.example")
+end
+["//evil.example", "/\\evil.example", "\\\\evil.example", "/\t/evil.example", " //evil.example", "https://evil.example/blog.example",
+ "https://blog.example@evil.example", "https://blog.example.evil.example", "https://blog.example:8080", "https:evil.example",
+ "https:\\\\evil.example", "about:invalid#unsafe-url"].each do |url|
+  assert !own_url?(url, "blog.example")
+end
+assert own_url?("/posts", nil)
+assert !own_url?("https://blog.example", nil)
 
 puts "helpers: all assertions passed"

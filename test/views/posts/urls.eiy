@@ -1,0 +1,5 @@
+<%= link_to "site", params[:url] %>
+<%= button_to "go", params[:url], method: :delete %>
+<% form_with url: params[:url] do |f| %><%= f.submit "send" %><% end %>
+<% form_with model: Post.new, url: params[:url] do |f| %><%= f.submit "save" %><% end %>
+<%= link_to "trusted", raw("sms:+905551234567") %>

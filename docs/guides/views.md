@@ -23,6 +23,12 @@ does not. The helpers that write HTML escape it themselves, so they need no
 - `button_to` writes its own form, with the CSRF field and, for
   `PATCH`/`DELETE`, a `_method` field.
 - `confirm:` asks before submitting.
+- `link_to`, `button_to` and `form_with` go to paths and to `http`, `https`,
+  `mailto` and `tel` addresses. Any other scheme leads nowhere, so a
+  `javascript:` address a person typed into their profile cannot run. In a tag
+  written by hand, call the check yourself:
+  `<a href="<%= safe_url(user.website) %>">`. For another scheme the
+  application itself wrote, `link_to "Text us", raw("sms:+905551234567")`.
 - `link_to` takes other attributes too (`target: "_blank"`,
   `data_turbo: false`).
 - Scaffolds use `link_to` for links and `button_to` for deleting. The
@@ -56,7 +62,7 @@ not `<%= %>`: the form is written as the template runs.
   the record's value.
 - A new record posts to `/posts`. A saved one posts to `/posts/7` with
   `_method=patch`. `url:` and `method:` say otherwise.
-- The CSRF field is always in the form.
+- The CSRF field is in the form, unless `url:` is on another site.
 - A field that did not validate (`@post.errors.on("title")`) gets
   `aria-invalid="true"`. With `form_style :daisyui` it also gets daisyUI's
   `input-error` (`select-error`, `textarea-error`...).

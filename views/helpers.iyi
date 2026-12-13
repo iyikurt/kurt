@@ -120,3 +120,68 @@ pub def attributes_html(**attrs) : String
   end
   out
 end
+
+# Where `safe_url` sends what it refuses. Not "#": a form whose action is "#"
+# posts to the page it is on, and a delete button would delete that page's
+# record.
+UNSAFE_URL = "about:invalid#unsafe-url"
+
+# Returns *url* when a link or a form may go there: a path, or an http, https,
+# mailto or tel address. Any other scheme (`javascript:` runs a script on this
+# page) becomes an address that leads nowhere.
+#
+#   safe_url("https://example.com")      # "https://example.com"
+#   safe_url("javascript:alert(1)")      # "about:invalid#unsafe-url"
+#   safe_url(raw("sms:+905551234567"))   # "sms:+905551234567"
+#
+# `link_to`, `button_to` and `form_with` call it. A tag written by hand has to:
+# `<a href="<%= safe_url(user.website) %>">`. `raw` is for an address the
+# application wrote itself, never for one a person typed.
+pub def safe_url(url : String | SafeHTML) : String
+  return url.to_s if url.is_a?(SafeHTML)
+  case url_scheme(url)
+  when nil, "http", "https", "mailto", "tel" then url
+  else                                            UNSAFE_URL
+  end
+end
+
+# Whether *url* stays on *host* (the request's Host header, with its port):
+# only then does a form carry the CSRF token.
+pub def own_url?(url : String, host : String?) : Bool
+  address = browser_url(url).gsub("\\", "/")
+  scheme = url_scheme(address)
+  return !address.starts_with?("//") if scheme.nil?
+  return false if host.nil? || (scheme != "http" && scheme != "https")
+  return false unless address[scheme.bytesize + 1, 2] == "//"
+  from = scheme.bytesize + 3
+  before(address[from, address.bytesize - from], "/?#").downcase == host.downcase
+end
+
+# The scheme of *url* as a browser reads it, in lower case; nil for a relative
+# one. A colon after a `/`, `?` or `#` is part of the path: `/at/10:30`.
+def url_scheme(url : String) : String?
+  start = before(browser_url(url), "/?#")
+  colon = start.index(":")
+  colon ? start[0, colon].downcase : nil
+end
+
+# *url* without what a browser drops before it reads one: spaces and control
+# characters in front, tabs and line breaks anywhere (`java\tscript:`).
+# These count bytes, as slicing a String does; `size` counts characters.
+def browser_url(url : String) : String
+  kept = url.gsub("\t", "").gsub("\n", "").gsub("\r", "")
+  first = 0
+  while first < kept.bytesize && kept.byte_at(first) <= 32
+    first += 1
+  end
+  kept[first, kept.bytesize - first]
+end
+
+# *text* up to the first of the characters in *stops*.
+def before(text : String, stops : String) : String
+  size = 0
+  while size < text.bytesize && !stops.includes?(text[size].to_s)
+    size += 1
+  end
+  text[0, size]
+end

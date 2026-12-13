@@ -34,7 +34,7 @@ import web/iyi_web/session::{Session, session}
 import web/iyi_web/csrf::{csrf_tag, csrf_token}
 import web/iyi_web/templates::{SafeHTML}
 import controllers/strong_parameters::{Parameters}
-import views/helpers::{attributes_html}
+import views/helpers::{attributes_html, safe_url, own_url?}
 import views/forms::{FormBuilder, form_values}
 import support/inflector
 import support/json_writer
@@ -153,6 +153,12 @@ pub class Controller
     session?.nil? ? "" : csrf_tag(@env)
   end
 
+  # The field, for a form that goes to this application. One that goes to
+  # another site gets none: the token would be that site's to use.
+  private def csrf_field_for(action : String) : String
+    own_url?(action, @env.request.headers["Host"]?) ? csrf_field : ""
+  end
+
   def csrf_token : String
     session?.nil? ? "" : ::IyiWeb::Csrf.csrf_token(@env)
   end
@@ -170,30 +176,32 @@ pub class Controller
 
   # A link: `<%= link_to "Edit", path_to(post) + "/edit", class: "btn" %>`.
   # The text is escaped; a SafeHTML one (an icon, `raw(...)`) is not. Other
-  # attributes follow: `target: "_blank"`, `data_turbo: false`.
-  def link_to(text : String | SafeHTML, path : String, class klass : String? = nil, **attrs) : SafeHTML
+  # attributes follow: `target: "_blank"`, `data_turbo: false`. A path with a
+  # scheme that could run a script leads nowhere (`safe_url`).
+  def link_to(text : String | SafeHTML, path : String | SafeHTML, class klass : String? = nil, **attrs) : SafeHTML
     inner = text.is_a?(SafeHTML) ? text.to_s : HTML.escape(text)
-    SafeHTML.new("<a href=\"" + HTML.escape(path) + "\"" + attributes_html(class: klass) + attributes_html(**attrs) + ">" + inner + "</a>")
+    SafeHTML.new("<a href=\"" + HTML.escape(safe_url(path)) + "\"" + attributes_html(class: klass) + attributes_html(**attrs) + ">" + inner + "</a>")
   end
 
   # A button in a form of its own, for what a link must not do:
   # `<%= button_to "Delete", path_to(post), method: :delete, confirm: "Delete this post?" %>`.
   # The form carries the CSRF field and, for a method a form cannot send,
   # `_method` (OverrideMethodHandler reads it).
-  def button_to(text : String | SafeHTML, path : String, method : Symbol | String = :post, class klass : String? = nil, confirm : String? = nil, form_class : String = "inline") : SafeHTML
+  def button_to(text : String | SafeHTML, path : String | SafeHTML, method : Symbol | String = :post, class klass : String? = nil, confirm : String? = nil, form_class : String = "inline") : SafeHTML
     verb = method.to_s.downcase
     inner = text.is_a?(SafeHTML) ? text.to_s : HTML.escape(text)
     ask = ""
     if question = confirm
       ask = " onsubmit=\"return confirm('" + HTML.escape(question.gsub("\\", "\\\\").gsub("'", "\\'")) + "')\""
     end
+    action = safe_url(path)
     hidden = verb == "post" || verb == "get" ? "" : "<input type=\"hidden\" name=\"_method\" value=\"" + HTML.escape(verb) + "\">"
     form_method = verb == "get" ? "get" : "post"
     # Inline by default without depending on a stylesheet: Tailwind builds
     # only the classes the views name, and this one is named here.
     look = form_class == "inline" ? " style=\"display: inline\"" : ""
-    SafeHTML.new("<form method=\"" + form_method + "\" action=\"" + HTML.escape(path) + "\" class=\"" + HTML.escape(form_class) + "\"" + look + ask + ">" +
-                 (form_method == "post" ? csrf_field : "") + hidden + "<button type=\"submit\"" + attributes_html(class: klass) + ">" + inner + "</button></form>")
+    SafeHTML.new("<form method=\"" + form_method + "\" action=\"" + HTML.escape(action) + "\" class=\"" + HTML.escape(form_class) + "\"" + look + ask + ">" +
+                 (form_method == "post" ? csrf_field_for(action) : "") + hidden + "<button type=\"submit\"" + attributes_html(class: klass) + ">" + inner + "</button></form>")
   end
 
   # The classes `form_with`'s fields get: "plain" (none) or "daisyui".
@@ -205,20 +213,21 @@ pub class Controller
   # What `form_with` builds for a record: its scope (`post`), its path
   # (`/posts`, or `/posts/7` with `_method=patch` once saved), its values
   # and its errors.
-  def __kurt_form_builder(model : T, url : String?, method : Symbol | String | Nil, scope : Symbol | String | Nil, html_class : String?, multipart : Bool, attrs : String) : FormBuilder forall T
+  def __kurt_form_builder(model : T, url : String | SafeHTML | Nil, method : Symbol | String | Nil, scope : Symbol | String | Nil, html_class : String?, multipart : Bool, attrs : String) : FormBuilder forall T
     saved = model.persisted?
-    action = url || (saved ? path_to(model) : "/" + T.table_name)
+    action = url ? safe_url(url) : (saved ? path_to(model) : "/" + T.table_name)
     verb = method ? method.to_s : (saved ? "patch" : "post")
     name = scope ? scope.to_s : ::Kurt::Support::Inflector.underscore(T.model_name)
-    FormBuilder.new(name.empty? ? nil : name, action, verb, form_style, form_values(model), model.errors, saved, T.model_name, csrf_field, html_class, multipart, attrs)
+    FormBuilder.new(name.empty? ? nil : name, action, verb, form_style, form_values(model), model.errors, saved, T.model_name, csrf_field_for(action), html_class, multipart, attrs)
   end
 
   # A form with no record: `form_with url: "/search" do |f|`; fields are
   # bare (`email`) unless `scope:` names one.
-  def __kurt_form_builder(model : Nil, url : String?, method : Symbol | String | Nil, scope : Symbol | String | Nil, html_class : String?, multipart : Bool, attrs : String) : FormBuilder
+  def __kurt_form_builder(model : Nil, url : String | SafeHTML | Nil, method : Symbol | String | Nil, scope : Symbol | String | Nil, html_class : String?, multipart : Bool, attrs : String) : FormBuilder
     verb = method ? method.to_s : "post"
     name = scope ? scope.to_s : nil
-    FormBuilder.new(name, url || env.request.path, verb, form_style, {} of String => ::Db::Value::DBValue, nil, false, "", csrf_field, html_class, multipart, attrs)
+    action = url ? safe_url(url) : env.request.path
+    FormBuilder.new(name, action, verb, form_style, {} of String => ::Db::Value::DBValue, nil, false, "", csrf_field_for(action), html_class, multipart, attrs)
   end
 
   # The file a form sent as `user[avatar]` (`f.file_field :avatar` in

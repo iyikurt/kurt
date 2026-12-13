@@ -96,7 +96,7 @@ end
 # without a model, `url:` is the path and `scope:` the fields' prefix, if
 # any. `class:` is the form's class, `multipart: true` lets it send files,
 # and other attributes go on the tag (`data_turbo: false`). The CSRF field
-# is always in it.
+# is in it unless `url:` is another site's.
 pub macro form_with(model = nil, url = nil, method = nil, scope = nil, multipart = false, **attrs, &block)
   {% f = block.args.empty? ? "__kurt_form".id : block.args[0] %}
   {% klass = attrs[:class] %}
