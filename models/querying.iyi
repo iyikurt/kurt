@@ -20,14 +20,25 @@ import models/casting::{number, value_as}
 # joins other tables (`posts.title`), and nothing otherwise.
 pub COLUMN_MARK = "\e"
 
-# `title` as a query writes it: marked, so a join can qualify it; a name
-# with a dot or anything but letters, digits and _ is written as it is.
-pub def mark_column(column : String) : String
-  return column if column.empty?
-  column.each_char do |c|
-    return column unless c.ascii_alphanumeric? || c == '_'
+# Whether *text* is a column's name and nothing more: letters, digits and _,
+# not starting with a digit, with its table's name before it or not
+# (`title`, `posts.title`).
+#
+# A name cannot be a bound `?`, so it is written into the SQL: this check is
+# what keeps `Post.order(params[:sort])` from running SQL a visitor sent.
+pub def column_name?(text : String) : Bool
+  start = true
+  text.each_char do |c|
+    if c == '.'
+      return false if start
+      start = true
+    else
+      return false unless c.ascii_alphanumeric? || c == '_'
+      return false if start && c.ascii_number?
+      start = false
+    end
   end
-  COLUMN_MARK + column
+  !start
 end
 
 # A query against T's table, built up and run by `all`, `first`, `count`...
@@ -39,6 +50,11 @@ end
 #   Post.pluck(:title, String)!                      # Array(String)
 #   Post.where(published: true).sum(:views)!         # Float64
 #   Post.group_by(:user_id).having("COUNT(*) > ?", [1]).counts!   # Hash(DBValue, Int64)
+#
+# A method that takes a column takes its name only; anything else is a DBError
+# when the query runs. SQL goes to the methods whose name ends in `_sql`, to
+# `having` and to `joins` with a String: never hand those text from a request,
+# except through their `?` arguments.
 pub class Query(T)
   @wheres : Array(String)
   @args : Array(DBValue)
@@ -55,7 +71,8 @@ pub class Query(T)
   @havings : Array(String)?
   @having_args : Array(DBValue)?
   # What a part of the query could not be built from (an unknown
-  # association): answered as a DBError when it runs.
+  # association, a column that is not a name): answered as a DBError when it
+  # runs.
   @failure : String?
 
   def initialize
@@ -132,14 +149,32 @@ pub class Query(T)
     !@joins.nil?
   end
 
-  # The columns to read instead of every one: `select("posts.*, users.name AS author")`.
+  # *column* as the query writes it: marked, so a join can qualify it, or as
+  # it is with a table's name. What is not a column's name fails the query.
+  def column_sql(column : Symbol | String) : String
+    name = column.to_s
+    if column_name?(name)
+      return name.includes?(".") ? name : COLUMN_MARK + name
+    end
+    @failure ||= T.model_name + ": " + name.inspect + " is not a column name; SQL of your own goes to where_sql, order_sql, select_sql, group_by_sql or pluck_sql"
+    "NULL"
+  end
+
+  # The columns to read instead of every one: `select(:user_id).distinct`.
   # `all` still makes models, so the selection has to give each field; for
   # other values, `pluck`.
   def select(*columns : Symbol | String) : Query(T)
     @preloaded = nil
     names = [] of String
-    columns.each { |c| names << (c.is_a?(Symbol) ? mark_column(c.to_s) : c) }
+    columns.each { |c| names << column_sql(c) }
     @select = names.join(", ")
+    self
+  end
+
+  # A selection written out: `select_sql("posts.*, users.name AS author")`.
+  def select_sql(fragment : String) : Query(T)
+    @preloaded = nil
+    @select = fragment
     self
   end
 
@@ -155,7 +190,16 @@ pub class Query(T)
   def group_by(*columns : Symbol | String) : Query(T)
     @preloaded = nil
     list = @groups || [] of String
-    columns.each { |c| list << (c.is_a?(Symbol) ? mark_column(c.to_s) : c) }
+    columns.each { |c| list << column_sql(c) }
+    @groups = list
+    self
+  end
+
+  # GROUP BY expressions, one argument each: `group_by_sql("DATE(created_at)")`.
+  def group_by_sql(*expressions : String) : Query(T)
+    @preloaded = nil
+    list = @groups || [] of String
+    expressions.each { |expression| list << expression }
     @groups = list
     self
   end
@@ -179,6 +223,7 @@ pub class Query(T)
     theirs = other.__kurt_wheres.empty? ? "1 = 1" : other.__kurt_wheres.join(" AND ")
     @wheres = ["((" + mine + ") OR (" + theirs + "))"]
     other.args.each { |arg| @args << arg }
+    @failure ||= other.__kurt_failure
     self
   end
 
@@ -186,13 +231,18 @@ pub class Query(T)
     @wheres
   end
 
+  def __kurt_failure : String?
+    @failure
+  end
+
   # `column IN (...)`; no values matches nothing.
   def where_in(column : String, values : Array(DBValue)) : Query(T)
     @preloaded = nil
+    name = column_sql(column)
     if values.empty?
       @wheres << "1 = 0"
     else
-      @wheres << mark_column(column) + " IN (" + values.map { |_| "?" }.join(", ") + ")"
+      @wheres << name + " IN (" + values.map { |_| "?" }.join(", ") + ")"
       values.each { |value| @args << value }
     end
     self
@@ -213,9 +263,9 @@ pub class Query(T)
   def where(column : String, value : DBValue) : Query(T)
     @preloaded = nil
     if value.nil?
-      @wheres << mark_column(column) + " IS NULL"
+      @wheres << column_sql(column) + " IS NULL"
     else
-      @wheres << mark_column(column) + " = ?"
+      @wheres << column_sql(column) + " = ?"
       @args << value
     end
     self
@@ -244,17 +294,19 @@ pub class Query(T)
   def where_not(column : String, value : DBValue) : Query(T)
     @preloaded = nil
     if value.nil?
-      @wheres << mark_column(column) + " IS NOT NULL"
+      @wheres << column_sql(column) + " IS NOT NULL"
     else
-      @wheres << mark_column(column) + " <> ?"
+      @wheres << column_sql(column) + " <> ?"
       @args << value
     end
     self
   end
 
+  # ORDER BY a column, the smallest first; `order_desc` the largest first. A
+  # second call sorts the rows the first one left equal.
   def order(column : String) : Query(T)
     @preloaded = nil
-    (@orders ||= [] of String) << mark_column(column) + " ASC"
+    (@orders ||= [] of String) << column_sql(column) + " ASC"
     self
   end
 
@@ -264,12 +316,19 @@ pub class Query(T)
 
   def order_desc(column : String) : Query(T)
     @preloaded = nil
-    (@orders ||= [] of String) << mark_column(column) + " DESC"
+    (@orders ||= [] of String) << column_sql(column) + " DESC"
     self
   end
 
   def order_desc(column : Symbol) : Query(T)
     order_desc(column.to_s)
+  end
+
+  # An order written out: `order_sql("LOWER(title) DESC")`.
+  def order_sql(fragment : String) : Query(T)
+    @preloaded = nil
+    (@orders ||= [] of String) << fragment
+    self
   end
 
   def limit(n : Int32) : Query(T)
@@ -520,18 +579,20 @@ pub class Query(T)
   end
 
   # One column's values: `Post.pluck(:title)!` is `Array(DBValue)`; with a
-  # type, `Post.pluck(:title, String)!` is `Array(String)`. An expression
-  # works too: `pluck("COUNT(*)")`.
+  # type, `Post.pluck(:title, String)!` is `Array(String)`.
   def pluck(column : Symbol | String) : Array(DBValue) | DBError
-    name = column.is_a?(Symbol) ? mark_column(column.to_s) : column
-    read_values(values_sql(name), 1)!.map { |row| row[0] }
+    read_values(values_sql(column_sql(column)), 1)!.map { |row| row[0] }
   end
 
   def pluck(column : Symbol | String, type : K.class) : Array(K) | DBError forall K
+    values_as(pluck(column)!, K, column.to_s)
+  end
+
+  def values_as(values : Array(DBValue), type : K.class, what : String) : Array(K) | DBError forall K
     list = [] of K
-    pluck(column)!.each do |value|
+    values.each do |value|
       converted = ::Kurt::Models::Casting.value_as(value, K)
-      return DBError.new("pluck: " + column.to_s + " is not a " + K.to_s + ": " + value.inspect) if converted.is_a?(CastError)
+      return DBError.new("pluck: " + what + " is not a " + K.to_s + ": " + value.inspect) if converted.is_a?(CastError)
       list << converted
     end
     list
@@ -540,8 +601,17 @@ pub class Query(T)
   # Several columns: one array of values per row.
   def pluck(*columns : Symbol | String) : Array(Array(DBValue)) | DBError
     names = [] of String
-    columns.each { |c| names << (c.is_a?(Symbol) ? mark_column(c.to_s) : c) }
+    columns.each { |c| names << column_sql(c) }
     read_values(values_sql(names.join(", ")), names.size)
+  end
+
+  # The same for an expression: `pluck_sql("SUM(price * quantity)", Float64)`.
+  def pluck_sql(expression : String) : Array(DBValue) | DBError
+    read_values(values_sql(expression), 1)!.map { |row| row[0] }
+  end
+
+  def pluck_sql(expression : String, type : K.class) : Array(K) | DBError forall K
+    values_as(pluck_sql(expression)!, K, expression)
   end
 
   # The ids: `Post.where(published: true).ids!`.
@@ -596,10 +666,6 @@ pub class Query(T)
     converted = ::Kurt::Models::Casting.value_as(value, K)
     return DBError.new(what + ": not a " + K.to_s + ": " + value.inspect) if converted.is_a?(CastError)
     converted
-  end
-
-  def column_sql(column : Symbol | String) : String
-    column.is_a?(Symbol) ? mark_column(column.to_s) : column
   end
 
   # ---- per group, after `group_by` -----------------------------------

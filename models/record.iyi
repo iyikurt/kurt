@@ -198,12 +198,20 @@ pub macro model(declaration)
     query.select(*columns)
   end
 
+  def self.select_sql(fragment : String) : ::Kurt::Models::Querying::Query(self)
+    query.select_sql(fragment)
+  end
+
   def self.distinct : ::Kurt::Models::Querying::Query(self)
     query.distinct
   end
 
   def self.group_by(*columns : Symbol | String) : ::Kurt::Models::Querying::Query(self)
     query.group_by(*columns)
+  end
+
+  def self.group_by_sql(*expressions : String) : ::Kurt::Models::Querying::Query(self)
+    query.group_by_sql(*expressions)
   end
 
   def self.where_sql(fragment : String, args : Array(::Db::Value::DBValue) = [] of ::Db::Value::DBValue) : ::Kurt::Models::Querying::Query(self)
@@ -224,6 +232,14 @@ pub macro model(declaration)
 
   def self.pluck(*columns : Symbol | String) : Array(Array(::Db::Value::DBValue)) | ::Db::Errors::DBError
     query.pluck(*columns)
+  end
+
+  def self.pluck_sql(expression : String) : Array(::Db::Value::DBValue) | ::Db::Errors::DBError
+    query.pluck_sql(expression)
+  end
+
+  def self.pluck_sql(expression : String, type : K.class) : Array(K) | ::Db::Errors::DBError forall K
+    query.pluck_sql(expression, K)
   end
 
   def self.ids : Array(Int64) | ::Db::Errors::DBError
@@ -363,6 +379,10 @@ pub macro model(declaration)
 
   def self.order_desc(column : String | Symbol) : ::Kurt::Models::Querying::Query(self)
     query.order_desc(column)
+  end
+
+  def self.order_sql(fragment : String) : ::Kurt::Models::Querying::Query(self)
+    query.order_sql(fragment)
   end
 
   def self.limit(n : Int32) : ::Kurt::Models::Querying::Query(self)

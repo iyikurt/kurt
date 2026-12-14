@@ -83,7 +83,7 @@ pub def agents_md(app : String) : String
   - `Post.all`, `Post.find(id)` (NotFound when missing), `Post.find?(id)` (nil), `Post.first`, `Post.first?`, `Post.count`
   - `Post.where(published: true).order_desc(:id).paginate(page, per: 20).all`
   - one typed finder per field: `Post.title("Hello").first?`
-  - `Post.joins(:user).where("users.name", "Ada")`, `left_joins`, `distinct`, `select("posts.*, ...")`
+  - `Post.joins(:user).where("users.name", "Ada")`, `left_joins`, `distinct`, `select_sql("posts.*, ...")`
   - `Post.pluck(:title, String)`, `ids`, `sum(:views)`, `average`, `minimum(:at, Time)`, `maximum`
   - `Post.group_by(:user_id).having("COUNT(*) > ?", [1]).counts` (also sums, averages...);
     `group_by`, not `group`, and `or_where(other_query)`, not `.or`: both are iyi keywords
@@ -213,7 +213,8 @@ pub def agents_md(app : String) : String
     refuse a `javascript:` address; in a tag written by hand use `href="<%= safe_url(user.website) %>"`.
   - SQL: reach the database through models and queries (`where(published: true)`, `find`). A
     fragment of SQL takes its values as `?` placeholders (`having("COUNT(*) > ?", [1])`); never
-    join a request's text into a SQL string.
+    join a request's text into a SQL string. A column's name cannot be a `?`: for `order(params[:sort])`
+    check it against a list of the columns a visitor may sort by.
   - Parameters: pass a model only what `params.require(:post).permit(:title, :body)` returns. Do
     not permit a field that decides who may do what (`admin`, `user_id`, `encrypted_password`).
   - Access: protect an action with `before_action :authenticate_user!` (or your own filter that

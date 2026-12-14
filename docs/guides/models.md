@@ -209,13 +209,16 @@ Post.pluck(:title, String)!                   # Array(String)
 Post.pluck(:id, :title)!                      # Array(Array(DBValue))
 Post.where(published: true).ids!              # Array(Int64)
 Post.select(:user_id).distinct.count!
-Post.select("posts.*, users.name AS author").joins(:user).all!
+Post.select_sql("posts.*, users.name AS author").joins(:user).all!
 
 Order.sum(:total)!                            # Float64; 0.0 when no row matches
 Order.sum(:quantity, Int64)!
 Order.average(:total)!                        # Float64?, nil when no row matches
 Order.minimum(:created_at, Time)!             # Time?
 Order.maximum(:total)!                        # DBValue
+
+Order.pluck_sql("SUM(price * quantity)", Float64)!    # an expression: Array(Float64)
+Post.order_sql("LOWER(title) DESC").all!
 
 Post.group_by(:user_id).counts!               # {1 => 3, 2 => 1}: Hash(DBValue, Int64)
 Post.group_by(:user_id).having("COUNT(*) > ?", [1]).counts!
@@ -224,6 +227,18 @@ Order.group_by(:status).sums(:total)!         # also averages, minimums, maximum
 Post.where(published: true).or_where(Post.where(user_id: 5)).all!
 ```
 
+- A method that takes a column takes its name only: `title`, or
+  `posts.title`. Anything else is a `DBError` when the query runs, so
+  `Post.order(params[:sort])` cannot run SQL a visitor sent. It can still name
+  any column, `password_digest` too: offer a list of your own, and fall back
+  on one of its names.
+- SQL of your own goes to `where_sql`, `order_sql`, `select_sql`,
+  `group_by_sql` and `pluck_sql`, to `having`, and to `joins` with a string.
+  Never put text from a request in it; `where_sql` and `having` take such
+  values as `?` arguments.
+- PostgreSQL's `SUM` of whole numbers is a `NUMERIC`, which is read as text:
+  `pluck_sql("CAST(SUM(quantity * 2) AS BIGINT)", Int64)`. `sum(:quantity)` does
+  that itself.
 - `joins(:name)` and `left_joins(:name)` follow the model's `belongs_to`,
   `has_many` and `has_one` lines. An unknown name answers a `DBError` when
   the query runs.

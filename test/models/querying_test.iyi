@@ -72,6 +72,12 @@ def setup_queries : Nil | DBError
   nil
 end
 
+# Whether the query was refused for *text*, before the database saw it.
+def refused(result, text : String) : Nil | DBError
+  return DBError.new("ran as SQL: " + text.inspect) unless result.is_a?(DBError)
+  result.message.includes?("is not a column name") ? nil : result
+end
+
 def run_queries : Nil | DBError | NotFound | Invalid
   setup_queries!
   ada = Writer.create(name: "Ada")!
@@ -120,7 +126,7 @@ def run_queries : Nil | DBError | NotFound | Invalid
   assert Note.where(writer_id: ada.id).ids! == [one.id, two.id]
   assert Note.select(:writer_id).distinct.count! == 2
   assert Note.distinct.order(:writer_id).pluck(:writer_id, Int64)! == [ada.id, bob.id]
-  assert Note.select("notes.*").joins(:writer).where("writers.name", "Bob").first!.title == "Three"
+  assert Note.select_sql("notes.*").joins(:writer).where("writers.name", "Bob").first!.title == "Three"
 
   # calculations
   assert Note.sum(:views)! == 45.0
@@ -145,6 +151,47 @@ def run_queries : Nil | DBError | NotFound | Invalid
   assert Note.group_by(:writer_id).maximums(:views)![bob.id] == 5_i64
   assert Note.group_by(:writer_id).count! == 2          # groups, counted
   assert Note.query.counts.is_a?(DBError)           # counts needs group_by
+
+  # a column is a name; SQL in its place fails the query, and reaches no database
+  ["(SELECT name FROM writers LIMIT 1)", "CASE WHEN 1=1 THEN id ELSE -id END", "id; DROP TABLE notes--", "id, title", "title ", "\"title\"",
+   "title--", "COUNT(*)", "*", "notes.*", "", ".", ".title", "notes.", "notes..title", "1", "notes.1", "başlık", "title\n", "title\u0000", "\etitle"].each do |text|
+    assert !column_name?(text)
+    refused(Note.order(text).all, text)!
+    refused(Note.order_desc(text).first, text)!
+    refused(Note.where(text, "x").count, text)!
+    refused(Note.where(text, nil).exists?, text)!
+    refused(Note.where_not(text, "x").all, text)!
+    refused(Note.query.where_in(text, [1_i64] of DBValue).all, text)!
+    refused(Note.query.where_in(text, [] of DBValue).all, text)!
+    refused(Note.select(text).all, text)!
+    refused(Note.group_by(text).counts, text)!
+    refused(Note.group_by(:writer_id).sums(text), text)!
+    refused(Note.group_by(:writer_id).averages(text), text)!
+    refused(Note.group_by(:writer_id).minimums(text), text)!
+    refused(Note.group_by(:writer_id).maximums(text), text)!
+    refused(Note.pluck(text), text)!
+    refused(Note.pluck(text, String), text)!
+    refused(Note.pluck("id", text), text)!
+    refused(Note.sum(text), text)!
+    refused(Note.sum(text, Int64), text)!
+    refused(Note.average(text), text)!
+    refused(Note.minimum(text), text)!
+    refused(Note.maximum(text), text)!
+    # a delete must not lose its condition, nor an or_where its failure
+    refused(Note.where(text, "x").delete_all, text)!
+    refused(Note.where(title: "One").or_where(Note.where(text, "x")).delete_all, text)!
+  end
+  assert Note.where("1=1 OR title", "x").delete_all.is_a?(DBError)
+  assert Note.count! == 3
+  assert Note.order("title").pluck("notes.title", String)! == ["One", "Three", "Two"]
+  assert Note.sum("views")! == 45.0
+
+  # SQL of the application's own, through the methods that say so
+  assert Note.order_sql("LENGTH(title) DESC, id DESC").pluck(:title, String)! == ["Three", "Two", "One"]
+  assert Note.pluck_sql("UPPER(title)")!.size == 3
+  assert Note.order(:id).pluck_sql("UPPER(title)", String)! == ["ONE", "TWO", "THREE"]
+  assert Note.pluck_sql("CAST(SUM(views * 2) AS BIGINT)", Int64)! == [90_i64]
+  assert Note.group_by_sql("LENGTH(title)").counts!.values.sorted == [1_i64, 2_i64]
 
   # or_where: either side's conditions together
   either = Note.where(writer_id: bob.id).or_where(Note.where(title: "Two")).order(:id)

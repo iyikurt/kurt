@@ -35,6 +35,13 @@ application's `iyi.mod` to its version.
   Such an address, shown to another user, ran a script in their session.
   **Breaking:** wrap another scheme the application itself writes in `raw(...)`,
   and a hand-written `href` in `safe_url(...)`.
+- **Security:** `order`, `where`, `select`, `group_by`, `pluck`, `sum` and the
+  other query methods refuse a column that is not a name, with a `DBError`. They
+  wrote any string into the SQL, so `Post.order(params[:sort])` ran what a
+  visitor sent. **Breaking:** SQL of your own goes to `order_sql`, `select_sql`,
+  `group_by_sql`, `pluck_sql` or `where_sql`: `pluck("COUNT(*)")` is now
+  `pluck_sql("COUNT(*)")`, and `sum("price * quantity")` is
+  `pluck_sql("SUM(price * quantity)", Float64)`.
 - **Security:** a form that goes to another site no longer carries the CSRF token.
 - Text that is not ASCII is no longer cut short: a mail to
   `"Ayşe Çığ <ayse@example.com>"` went to `ayse@example`, `truncate` kept too few
