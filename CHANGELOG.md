@@ -4,7 +4,7 @@ A change marked **Breaking** needs something from an application. To move one to
 a release, install that release's `kurt` and change the `require` line in the
 application's `iyi.mod` to its version.
 
-## 0.5.0 (unreleased)
+## 0.5.0 (2026-12-14)
 
 - **Breaking:** Kurt's modules moved into a folder per library. An application
   whose files import none of them by name has nothing to change: `kurt` adds
