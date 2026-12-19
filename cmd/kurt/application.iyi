@@ -16,7 +16,7 @@ import cmd/kurt/autoload/source::{Source}
 import cmd/kurt/console::{fail}
 import cmd/kurt/paths::{current_dir}
 import cmd/kurt/generators/authentication/scopes::{AuthScope, sign_up_fields_for, auth_for_scopes, auth_modules_of, auth_key_of}
-import cmd/kurt/locales::{Message, parse_locale}
+import support/locale_yaml::{Message, parse_locale}
 import cmd/kurt/version_check::{version_mismatch}
 
 # Returns the application's name, from its iyi.mod.

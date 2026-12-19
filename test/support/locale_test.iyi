@@ -4,6 +4,7 @@ import std/text
 import support/locale::*
 import models/errors::{Errors}
 import cmd/kurt/locales::*
+import support/locale_yaml::*
 
 # Kurt's English, with the count filled in
 assert t("errors.blank") == "can't be blank"

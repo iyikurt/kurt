@@ -72,6 +72,6 @@ set_locale "tr"
   and the like, so an application that changes a text changes it once, in
   its locale file. A page copied out with `kurt generate authentication:views`
   keeps its `t(...)` calls.
-- Every key and its English is in [support/locale.iyi](../../support/locale.iyi).
+- Every key and its English is in [support/locales/en.yml](../../support/locales/en.yml). It is Kurt's own file, read into the program when it is built, so a release binary needs nothing beside it; `kurt new` and `kurt generate locale` copy it.
 
 Not yet: a language per request (from the browser or the user).

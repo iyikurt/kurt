@@ -2,20 +2,38 @@ module test/cmd/kurt/locale_file_test
 
 import std/text
 import std/file
-import support/locale::{default_keys, message?}
+import std/regex::{Regex}
+import support/locale::{default_keys, default_locale_text, message?}
 import cmd/kurt/locales::*
+import support/locale_yaml::*
 
 # every key has its English, and no message is left out of the list
 keys = default_keys
 assert keys.all? { |key| !message?(key).nil? }
 assert keys.size == keys.uniq.size
-source = File.read("support/locale.iyi")
-written = source.lines.select { |line| line.starts_with?("  when \"") && line.includes?(" then ") }.size
-assert written == keys.size
+
+# the keys the generators write into pages all have a message: a typo would show the raw key
+generated = File.read("cmd/kurt/generators/scaffold.iyi") + File.read("cmd/kurt/generators/authentication/views.iyi") + File.read("cmd/kurt/generators/authentication/mailer.iyi")
+used = [] of String
+generated.scan(Regex.new("ui\\.[a-z_]+")).each { |m| used << m[0] }
+generated.scan(Regex.new("t_models?\\(\"([a-z_]+)\"")).each { |m| used << "ui." + m[1] }
+generated.scan(Regex.new("(?:vt|vm|dv_submit)\\(\"([a-z_]+)\"")).each { |m| used << "authentication.views." + m[1] }
+generated.scan(Regex.new("\"((?:confirmation|reset|unlock)_(?:intro|button|outro))\"")).each { |m| used << "authentication.mail." + m[1] }
+assert used.size > 30
+used.each do |key|
+  unless keys.includes?(key)
+    puts "no message for " + key
+    assert false
+  end
+end
+
+# the file is Kurt's own en.yml under the language's name
+assert default_locale_text.includes?("\nen:\n")
+assert !locale_file("tr").includes?("\nen:\n")
 
 # the file Kurt writes is a locale file: it reads back, every key and its English
 text = locale_file("tr")
-assert text.includes?("\ntr:\n  authentication:\n")
+assert text.includes?("\ntr:\n  errors:\n")
 case read = parse_locale(text)
 in Array(Message)
   assert read.size == keys.size

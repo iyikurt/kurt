@@ -1,0 +1,87 @@
+# Reads the YAML of a locale file: nested keys, each leaf a message, quoted or
+# not. Kurt's own support/locales/en.yml and an application's
+# config/locales/*.yml go through it.
+#
+#   tr:
+#     errors:
+#       blank: "boş olamaz"   # a comment
+#     authentication:
+#       signed_in: Giriş yapıldı.
+#
+# An indented block is the only form: `errors: {blank: x}` is the text
+# `{blank: x}` for the key `errors`.
+module support/locale_yaml
+
+import std/text
+
+# One message: its language, its flat key (`errors.blank`) and its text.
+pub struct Message
+  getter locale : String
+  getter key : String
+  getter text : String
+
+  def initialize(@locale : String, @key : String, @text : String)
+  end
+end
+
+# The messages in *text*, or what is wrong with it, with the line.
+pub def parse_locale(text : String) : Array(Message) | String
+  found = [] of Message
+  path = [] of Tuple(Int32, String)
+  text.lines.each_with_index do |raw, index|
+    line = raw.rstrip
+    stripped = line.lstrip
+    next if stripped.empty? || stripped.starts_with?("#")
+    indent = line.bytesize - stripped.bytesize
+    colon = stripped.index(':')
+    return "line " + (index + 1).to_s + ": expected `key: message` or `key:`" if colon.nil?
+    key = unquote(stripped[0, colon].strip)
+    rest = strip_comment(stripped[colon + 1, stripped.bytesize - colon - 1].strip)
+    while !path.empty? && path.last[0] >= indent
+      path.pop
+    end
+    if rest.empty?
+      path << {indent, key}
+    else
+      return "line " + (index + 1).to_s + ": a message outside a language (`tr:` first)" if path.empty?
+      keys = path.map { |pair| pair[1] }
+      found << Message.new(keys[0], (keys[1, keys.size - 1] + [key]).join("."), unquote(rest))
+    end
+  end
+  found
+end
+
+# A value's text without its quotes; `\"` and `\\` inside double quotes.
+def unquote(value : String) : String
+  # Byte offsets: String#[] and #index count bytes, and a message is
+  # rarely ASCII.
+  if value.bytesize >= 2 && value.starts_with?("\"") && value.ends_with?("\"")
+    value[1, value.bytesize - 2].gsub("\\\"", "\"").gsub("\\\\", "\\")
+  elsif value.bytesize >= 2 && value.starts_with?("'") && value.ends_with?("'")
+    value[1, value.bytesize - 2].gsub("''", "'")
+  else
+    value
+  end
+end
+
+# A value without a ` # comment` after it; a `#` inside quotes stays.
+def strip_comment(value : String) : String
+  if value.starts_with?("\"") || value.starts_with?("'")
+    quote = value[0, 1]
+    at = 1
+    while close = value.index(quote, at)
+      # `\"` inside double quotes is not the end
+      if quote == "\"" && close > 0 && value[close - 1, 1] == "\\"
+        at = close + 1
+        next
+      end
+      return value[0, close + 1]
+    end
+    return value
+  end
+  if mark = value.index(" #")
+    value[0, mark].rstrip
+  else
+    value
+  end
+end
