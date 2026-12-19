@@ -289,8 +289,7 @@ def gen_authentication(app : String, extra : Array(String)) : Nil
   # What sign-up asks for besides the address: the other text columns.
   fields = [] of String
   if table = find(read_schema, "users")
-    skip = AUTH_COLUMNS + ["id", "email", "created_at", "updated_at"]
-    table.columns.each { |c| fields << c.name if c.type == "String" && !skip.includes?(c.name) }
+    table.columns.each { |c| fields << c.name if c.type == "String" && asks_at_sign_up?(c.name, "email") }
   end
   scope = AuthScope.new("users", modules, "email", fields, base)
   add_route(auth_for_line(scope))

@@ -17,6 +17,15 @@ assert auth_key_of(model) == "email_address"
 assert auth_key_of("authentication :password\n") == "email"
 assert auth_modules_of("class User < ApplicationRecord\nend\n").nil?
 
+# sign-up asks for the other text columns, never for what decides who may do what
+assert asks_at_sign_up?("name", "email")
+assert asks_at_sign_up?("phone", "email")
+assert !asks_at_sign_up?("role", "email")
+assert !asks_at_sign_up?("permissions", "email")
+assert !asks_at_sign_up?("email", "email")
+assert !asks_at_sign_up?("encrypted_password", "email")
+assert !asks_at_sign_up?("email_address", "email_address")
+
 # names that are not ASCII
 assert auth_for_scopes("authentication_for \"öğrenciler\", path: \"giriş\"\n") == [{"öğrenciler", "giriş"}]
 assert auth_for_scopes("authentication_for :öğrenciler\n") == [{"öğrenciler", nil}]

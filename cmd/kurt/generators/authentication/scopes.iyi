@@ -19,6 +19,17 @@ pub OPTIONAL_MODULES = ["confirmation", "lock", "tracking", "timeout"]
 pub AUTH_COLUMNS = ["encrypted_password", "confirmed_at", "confirmation_sent_at", "remember_created_at", "failed_attempts",
                       "locked_at", "sign_in_count", "current_sign_in_at", "last_sign_in_at", "current_sign_in_ip", "last_sign_in_ip"]
 
+# Text columns that decide what a user may do. Sign-up and the account page
+# never ask for them, so a visitor cannot post `user[role]=admin`; an
+# application that wants one asks for it in its own controller.
+pub PRIVILEGED_COLUMNS = ["role", "roles", "permissions", "privileges", "access_level", "scope", "scopes"]
+
+# Tells whether sign-up asks for the text column *name*: not the address
+# (*key*), not what the modules keep, not what decides who may do what.
+pub def asks_at_sign_up?(name : String, key : String) : Bool
+  !(AUTH_COLUMNS + PRIVILEGED_COLUMNS + ["id", key, "created_at", "updated_at"]).includes?(name)
+end
+
 # One `authentication_for` scope: "users", the User model, its modules.
 pub class AuthScope
   getter plural : String

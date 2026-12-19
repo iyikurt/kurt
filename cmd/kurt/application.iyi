@@ -14,7 +14,7 @@ import testing/fixtures::{FixtureSet, read_fixture_sets}
 import version
 import cmd/kurt/autoload/source::{Source}
 import cmd/kurt/console::{fail}
-import cmd/kurt/generators/authentication/scopes::{AUTH_COLUMNS, AuthScope, auth_for_scopes, auth_modules_of, auth_key_of}
+import cmd/kurt/generators/authentication/scopes::{AuthScope, asks_at_sign_up?, auth_for_scopes, auth_modules_of, auth_key_of}
 import cmd/kurt/locales::{Message, parse_locale}
 import cmd/kurt/version_check::{version_mismatch}
 
@@ -111,8 +111,7 @@ pub def auth_scopes(tables : Array(Table)) : Array(AuthScope)
     key = auth_key_of(text)
     fields = [] of String
     if table = find(tables, plural)
-      skip = AUTH_COLUMNS + ["id", key, "created_at", "updated_at"]
-      table.columns.each { |c| fields << c.name if c.type == "String" && !skip.includes?(c.name) }
+      table.columns.each { |c| fields << c.name if c.type == "String" && asks_at_sign_up?(c.name, key) }
     end
     found << AuthScope.new(plural, modules, key, fields, base)
   end
