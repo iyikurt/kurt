@@ -2,9 +2,6 @@
     The Makefile's Windows half: what `mkdir -p`, `ln -s` and the
     libsqlite3-dev package do on Linux and macOS.
 
-      all      the default: build, then `iyi build cmd/kurt.iyi -o bin/kurt`,
-               then install, then `kurt version`. One command from a fresh
-               checkout:  powershell -ExecutionPolicy Bypass -File script\windows.ps1
       build    bin\ exists, and sqlite3.lib and sqlite3.dll are in a directory
                on iyi's IYI_LIBRARY_PATH. When they are not, SQLite's own x64
                DLL is downloaded from sqlite.org, checked against the sha256
@@ -24,15 +21,14 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('all', 'build', 'install')] [string] $Step = 'all',
+    [Parameter(Mandatory = $true)] [ValidateSet('build', 'install')] [string] $Step,
     [string] $Iyi = 'iyi'
 )
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$Root = Split-Path -Parent $PSScriptRoot
-$Bin = Join-Path $Root 'bin'
+$Bin = Join-Path (Split-Path -Parent $PSScriptRoot) 'bin'
 
 # sqlite.org/download.html, "Precompiled Binaries for Windows". The zip holds
 # sqlite3.dll and the sqlite3.def an import library is made from.
@@ -45,6 +41,13 @@ function Say([string] $Line) { Write-Host $Line }
 function Die([string] $Line) {
     [Console]::Error.WriteLine("script/windows.ps1: $Line")
     exit 1
+}
+
+# Every step runs iyi: say so in plain words when it is missing.
+function Require-Iyi {
+    if (-not (Get-Command $Iyi -CommandType Application -ErrorAction SilentlyContinue)) {
+        Die "``$Iyi`` is not installed, or not on your PATH. Install iyi first (https://iyi.dev/install/), open a new terminal, and run this again"
+    }
 }
 
 # lib.exe from the Visual C++ build tools iyi links with, found the way iyi's
@@ -144,45 +147,19 @@ public static extern System.IntPtr SendMessageTimeout(System.IntPtr hWnd, uint m
     return $true
 }
 
-# bin\kurt.exe, built from the checkout's cmd\kurt.iyi.
-function Build-Kurt {
-    if (-not (Get-Command $Iyi -CommandType Application -ErrorAction SilentlyContinue)) {
-        Die "no ``$Iyi`` on your PATH: install iyi first (https://iyi.dev), then open a new terminal"
-    }
-    Push-Location $Root
-    try {
-        & $Iyi build cmd/kurt.iyi -o bin/kurt
-        if ($LASTEXITCODE -ne 0) { Die "``$Iyi build cmd/kurt.iyi`` failed (see its output above)" }
-    } finally {
-        Pop-Location
-    }
-}
-
-# Puts bin\ on the user's PATH; the terminal that runs this one does not see
-# it yet, so the version is asked of the file itself.
-function Install-Kurt {
-    $kurt = Join-Path $Bin 'kurt.exe'
-    if (-not (Test-Path -LiteralPath $kurt -PathType Leaf)) { Die "$kurt is not built" }
-    if (Add-ToPath $Bin) {
-        Say "added $Bin to your PATH; open a new terminal to use kurt"
-    } else {
-        Say "kurt -> $kurt (already on your PATH)"
-    }
-}
-
 switch ($Step) {
-    'all' {
-        New-Item -ItemType Directory -Path $Bin -Force | Out-Null
-        Install-Sqlite
-        Build-Kurt
-        Install-Kurt
-        & (Join-Path $Bin 'kurt.exe') version
-    }
     'build' {
+        Require-Iyi
         New-Item -ItemType Directory -Path $Bin -Force | Out-Null
         Install-Sqlite
     }
     'install' {
-        Install-Kurt
+        $kurt = Join-Path $Bin 'kurt.exe'
+        if (-not (Test-Path -LiteralPath $kurt -PathType Leaf)) { Die "$kurt is not built" }
+        if (Add-ToPath $Bin) {
+            Say "added $Bin to your PATH; open a new terminal to use kurt"
+        } else {
+            Say "kurt -> $kurt (already on your PATH)"
+        }
     }
 }

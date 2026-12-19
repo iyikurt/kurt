@@ -6,8 +6,8 @@ application's `iyi.mod` to its version.
 
 ## Unreleased
 
-- On Windows, `powershell -ExecutionPolicy Bypass -File script\windows.ps1` builds
-  Kurt, puts it on the `PATH` and prints its version, with no `make`.
+- `install.sh` and `install.ps1` install Kurt in one line, iyi included when it is
+  missing; see the guide's Install section.
 
 ## 0.5.0 (2026-12-14)
 

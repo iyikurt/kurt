@@ -1,34 +1,37 @@
 # Getting started
 
-## Requirements
-
-- iyi 0.21.0 or later (tested with 0.22.0).
-- A C compiler (`cc`); on Windows, the Visual C++ build tools iyi links with.
-- SQLite (macOS ships it; on Windows `make install` fetches it).
-- PostgreSQL is optional.
-
 ## Install
 
+macOS and Linux:
+
 ```sh
-git clone https://github.com/iyikurt/kurt.git ~/src/kurt
-cd ~/src/kurt
-make install           # builds bin/kurt and links it to ~/.local/bin/kurt
-export PATH="$HOME/.local/bin:$PATH"
-kurt version
+curl -fsSL https://raw.githubusercontent.com/iyikurt/kurt/main/install.sh | sh
 ```
 
-On Windows, no `make` is needed: from PowerShell, in the checkout, run
+Windows, in PowerShell:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File script\windows.ps1
+irm https://raw.githubusercontent.com/iyikurt/kurt/main/install.ps1 | iex
 ```
 
-It builds `bin\kurt.exe`, puts `bin\` on your user `PATH` and prints
-`kurt version`; open a new terminal for `kurt`. (`make install`, with GNU make,
-does the same.) It also downloads SQLite's x64 DLL from sqlite.org and makes its import library with
-MSVC's `lib.exe`, and puts `sqlite3.dll` and `sqlite3.lib` in iyi's library
-directory (the first entry of `iyi env IYI_LIBRARY_PATH`). Kurt and the
-applications it creates both link against them.
+Either one checks what building needs, installs iyi with iyi's own installer
+when it is missing, clones the latest release of Kurt, builds it and puts
+`kurt` on your `PATH`. Open a new terminal, then `kurt version` prints the
+version. `KURT_VERSION=v0.5.0` installs another release.
+
+What has to be there first:
+
+- **macOS:** the command line tools (`xcode-select --install`).
+- **Linux:** `git`, a C compiler and SQLite's headers; on Debian and Ubuntu,
+  `sudo apt install build-essential git libsqlite3-dev`.
+- **Windows:** `git` and the Visual C++ build tools (the Visual Studio Build
+  Tools with "Desktop development with C++"), which iyi links with. The
+  installer also fetches SQLite's DLL from sqlite.org and makes its import
+  library into iyi's library directory.
+- iyi 0.21.0 or later (tested with 0.22.0). PostgreSQL is optional.
+
+To work on Kurt itself, clone it and run `make install`
+(`bin/kurt` linked into `~/.local/bin`).
 
 Kurt is an iyi package, `github.com/iyikurt/kurt`, versioned by git tags
 (`v0.5.0`):

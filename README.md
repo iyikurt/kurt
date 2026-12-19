@@ -86,14 +86,16 @@ templates and sessions, and on [db](https://github.com/iyilang/db) for SQL.
 
 ## Getting Started
 
-1. Install Kurt. You need iyi, a C compiler and SQLite
-   ([details, and Windows](docs/guides/getting_started.md)):
+1. Install Kurt ([details](docs/guides/getting_started.md)):
 
    ```sh
-   git clone https://github.com/iyikurt/kurt.git ~/src/kurt
-   cd ~/src/kurt
-   make install
-   export PATH="$HOME/.local/bin:$PATH"
+   curl -fsSL https://raw.githubusercontent.com/iyikurt/kurt/main/install.sh | sh
+   ```
+
+   On Windows, in PowerShell:
+
+   ```powershell
+   irm https://raw.githubusercontent.com/iyikurt/kurt/main/install.ps1 | iex
    ```
 
 2. Create an application, wherever you keep yours:
