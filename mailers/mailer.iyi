@@ -48,21 +48,9 @@ pub class TextBuffer
     @parts = [] of String
   end
 
-  def print(text : String) : Nil
-    @parts << text
-  end
-
-  # A number, as `<%= order.total %>` prints in a page: its digits.
-  def print(number : Int32) : Nil
-    @parts << number.to_s
-  end
-
-  def print(number : Int64) : Nil
-    @parts << number.to_s
-  end
-
-  def print(number : Float64) : Nil
-    @parts << number.to_s
+  # Text as it is, or a number as `<%= order.total %>` prints in a page: its digits.
+  def print(value : String | Int32 | Int64 | Float64) : Nil
+    @parts << value.to_s
   end
 
   def to_s : String
