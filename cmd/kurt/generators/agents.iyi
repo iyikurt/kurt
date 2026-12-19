@@ -114,7 +114,8 @@ pub def agents_md(app : String) : String
   - `params[:id]` ("" when missing), `params[:q]?` (nil when missing); `Post.find(params[:id])`
     and `paginate(params[:page]?)` take the text as it is (not a number: 404 / page 1).
   - `redirect_to path, notice: "..."`, `flash("alert", "...")`, `path_to(record)`, `json(data)`
-    (a model, Hash, Array or NamedTuple: `json({ok: true})`), `wants_json?`, `session`.
+    (a Hash, Array or NamedTuple: `json({ok: true})`), `wants_json?`, `session`. A model
+    from `ApplicationRecord` has no `to_json`: name the fields to send, `json({id: post.id, title: post.title})`.
   - Text people read goes through `t("key", count: 3)`; the application's language is
     config/locales/<lang>.yml (nested keys: errors.blank, attributes.<model>.<field>,
     authentication.signed_in...) and `set_locale "tr"` in config/application.iyi.

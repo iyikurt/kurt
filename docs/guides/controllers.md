@@ -168,6 +168,11 @@ An application registers its own page with
 - `redirect_to path, notice: "..."` (or `alert:`)
 - `status`, `flash` / `flash?`, `session`, `csrf_field`
 - `path_to(record)`
-- `json(data)`, `wants_json?`. `data` is a model with `derive serializable`,
-  a Hash, an Array or a NamedTuple, nested as deep as you like:
+- `json(data)`, `wants_json?`. `data` is a Hash, an Array or a NamedTuple,
+  nested as deep as you like, or a class of your own with
+  `derive serializable`:
   `json({ok: true, song: {id: song.id, title: song.title}})`.
+  A model from `ApplicationRecord` has no `to_json` (`json(song)` stops the
+  build with `undefined method 'to_json'`): name the fields to send. A
+  model's columns can include a password digest or a token, so none is sent
+  for you. For an Array of models, `songs.map { |s| {id: s.id, title: s.title} }`.
