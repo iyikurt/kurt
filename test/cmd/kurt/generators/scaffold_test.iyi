@@ -17,7 +17,9 @@ assert controller.includes?("    if @post.update(post_params)!\n")
 assert controller.includes?("  private def set_post\n    @post = Post.find(params[:id])!\n  end\n")
 assert controller.split("Post.find").size == 2       # only in the filter
 assert !controller.includes?("@post :")              # declared by convention
-assert controller.includes?(".paginate(params[:page]?, per: 25)")
+assert controller.includes?(".paginate(@current_page, per: 25)")
+assert controller.includes?("@last_page = ((Post.count! + 24) // 25).to_i32")
+assert controller.includes?("  @current_page : Int32 = 1\n  @last_page : Int32 = 1\n")
 assert !controller.includes?("_param(")
 assert controller.includes?("  private def post_params : Hash(String, String)\n    params.require(:post).permit(:title, :user_id)\n  end\n")
 assert !controller.includes?("assign")
@@ -55,6 +57,9 @@ assert daisy_form.includes?("<fieldset class=\"fieldset\">\n      <%= f.label :t
 assert daisy_form.includes?("alert alert-error")
 assert daisy_form.includes?("<%= f.submit %>")
 assert index_view(post, user_ref, labels, true).includes?("<table class=\"table\">")
+# the list links to the previous and next page, and says which page it is
+assert index_view(post, user_ref, labels).includes?("<% if @current_page < @last_page %><a href=\"?page=<%= @current_page + 1 %>\">Next</a><% end %>")
+assert index_view(post, user_ref, labels, true).includes?("join-item btn")
 assert show_view(post, user_ref, labels, true).includes?("card-actions")
 assert new_view(post, true).includes?("<h1 class=\"text-3xl font-bold mb-6\">New post</h1>")
 assert edit_view(post, true).includes?("<%= link_to \"Show\", path_to(@post), class: \"link\" %>")
