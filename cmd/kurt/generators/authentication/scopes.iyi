@@ -135,12 +135,56 @@ end
 pub def auth_modules_of(model : String) : Array(String)?
   line = auth_line(model)
   return nil if line.nil?
+  line = without_sign_up_fields(line)
   found = [] of String
   line[15, line.bytesize - 15].split(",").each do |part|
     item = part.strip
     found << item[1, item.bytesize - 1] if item.starts_with?(":") && !item.includes?(" ")
   end
   found
+end
+
+# Returns the line without `sign_up_fields: [...]`, whose commas are not modules'.
+def without_sign_up_fields(line : String) : String
+  at = line.index("sign_up_fields:")
+  return line if at.nil?
+  close = line.index(']')
+  return line[0, at] if close.nil? || close < at
+  line[0, at] + line[close + 1, line.bytesize - close - 1]
+end
+
+# Returns the columns of `sign_up_fields: [:name, :phone]`, or nil when the
+# line does not say.
+pub def auth_fields_of(model : String) : Array(String)?
+  line = auth_line(model) || ""
+  at = line.index("sign_up_fields:")
+  return nil if at.nil?
+  rest = line[at + 15, line.bytesize - at - 15]
+  open = rest.index('[')
+  close = rest.index(']')
+  return [] of String if open.nil? || close.nil? || close < open
+  found = [] of String
+  rest[open + 1, close - open - 1].split(",").each do |part|
+    item = part.strip.lchop(':').lchop('"')
+    item = item[0, item.bytesize - 1] if item.ends_with?("\"")
+    found << item unless item.empty?
+  end
+  found
+end
+
+# Returns what sign-up and the account page ask for besides the address and
+# the password: the columns `sign_up_fields: [...]` names, or `name` when the
+# model does not say and the table has it. *columns* are the table's {name,
+# type}. A String is the reason a named column cannot be asked for.
+pub def sign_up_fields_for(model : String, key : String, columns : Array(Tuple(String, String))) : Array(String) | String
+  text = columns.select { |c| c[1] == "String" }.map { |c| c[0] }
+  named = auth_fields_of(model)
+  return (text.includes?("name") && key != "name" && !AUTH_COLUMNS.includes?("name") ? ["name"] : [] of String) if named.nil?
+  named.each do |field|
+    return "sign_up_fields: :" + field + " is not a text column of the table" unless text.includes?(field)
+    return "sign_up_fields: :" + field + " is kept by the authentication modules, not typed in a form" if field == key || AUTH_COLUMNS.includes?(field)
+  end
+  named
 end
 
 # Returns the column of `authentication_key: :email_address`, or "email".

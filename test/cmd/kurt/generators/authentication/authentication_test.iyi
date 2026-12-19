@@ -17,6 +17,21 @@ assert auth_key_of(model) == "email_address"
 assert auth_key_of("authentication :password\n") == "email"
 assert auth_modules_of("class User < ApplicationRecord\nend\n").nil?
 
+# sign-up asks for `name`, and for what the model's sign_up_fields names; never for the rest
+cols = [{"id", "Int64"}, {"email", "String"}, {"encrypted_password", "String"}, {"name", "String"}, {"phone", "String"}, {"role", "String"}, {"admin", "Bool"}]
+assert sign_up_fields_for("authentication :password\n", "email", cols) == ["name"]
+assert sign_up_fields_for("authentication :password\n", "email", [{"email", "String"}, {"role", "String"}]) == [] of String
+assert sign_up_fields_for("authentication :password, sign_up_fields: [:name, :phone]\n", "email", cols) == ["name", "phone"]
+assert sign_up_fields_for("authentication :password, sign_up_fields: []\n", "email", cols) == [] of String
+assert sign_up_fields_for("authentication :password,\n  sign_up_fields: [:phone,\n :name], authentication_key: :email\n", "email", cols) == ["phone", "name"]
+assert sign_up_fields_for("authentication :password, sign_up_fields: [:role]\n", "email", cols) == ["role"]   # named by the developer
+assert sign_up_fields_for("authentication :password, sign_up_fields: [:admin]\n", "email", cols).is_a?(String)
+assert sign_up_fields_for("authentication :password, sign_up_fields: [:encrypted_password]\n", "email", cols).is_a?(String)
+assert sign_up_fields_for("authentication :password, sign_up_fields: [:email]\n", "email", cols).is_a?(String)
+# the list is not read as modules
+assert auth_modules_of("authentication :password, sign_up_fields: [:name, :phone], :lock\n") == ["password", "lock"]
+assert auth_key_of("authentication :password, sign_up_fields: [:name], authentication_key: :login\n") == "login"
+
 # names that are not ASCII
 assert auth_for_scopes("authentication_for \"öğrenciler\", path: \"giriş\"\n") == [{"öğrenciler", "giriş"}]
 assert auth_for_scopes("authentication_for :öğrenciler\n") == [{"öğrenciler", nil}]
