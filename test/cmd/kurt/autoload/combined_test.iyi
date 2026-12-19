@@ -1,0 +1,19 @@
+module test/cmd/kurt/autoload/combined_test
+
+import std/text
+import cmd/kurt/autoload/source::{Source}
+import cmd/kurt/autoload/combined::*
+
+# two test files: one has a helper def, both bodies become `def t_<name>`
+a = Source.new("test/a_test.iyi", "import std/time::{Time}\ndef helper : Int32\n  1\nend\nassert helper == 1\n")
+b = Source.new("test/b_test.iyi", "def helper : Int32\n  1\nend\nassert true\n")
+text = combined_module([{"a", a}, {"b", b}], "/app/db/schema.json", "/app/test/fixtures", true)
+assert text.includes?("module kurt_tests\n")
+assert text.includes?("import std/time::{Time}")                            # a test's own import moves to the top
+assert text.includes?("def t_a : Nil\n")
+assert text.includes?("def t_b : Nil\n")
+assert text.split("def helper : Int32").size == 2                           # hoisted once, not per test
+assert text.includes?("reload_fixtures(database, postgres?, parse(File.read(\"/app/db/schema.json\")), \"/app/test/fixtures\")")
+assert text.includes?("if index < 0 || index == 1\n    reset_state\n    t_b()\n")
+assert text.includes?("puts \"a\"\n  puts \"b\"\n")                            # --list
+assert !combined_module([{"a", a}], "s", "d", false).includes?("reload_fixtures(database")

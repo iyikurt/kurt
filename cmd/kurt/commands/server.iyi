@@ -5,7 +5,8 @@ import std/text
 import std/dir::{Dir}
 import std/file
 import std/indexable
-import std/process::{Process, ProcessError, ChildProcess}
+import std/process::{Process, ProcessResult, ProcessError, ChildProcess}
+import std/time::{Time}
 import std/signal::{Signal}
 import db
 import db/db/core::{Database}
@@ -86,7 +87,58 @@ pub def cmd_test(args : Array(String)) : Nil
   in MigrationError, DBError then fail("migrating the test database: " + ran.message)
   end
   database.close
-  exec_iyi(["test", BUILD, "-p", "1"] + args, env)
+  if args.includes?("--separate") || args.any? { |a| a.starts_with?("-") }
+    exec_iyi(["test", BUILD, "-p", "1"] + args.reject { |a| a == "--separate" }, env)
+  end
+  run_combined_tests(args, env)
+end
+
+# Builds the tests as one program and runs each in its own process; *wanted* limits them to the named files. Exits 1 when one fails.
+def run_combined_tests(wanted : Array(String), env : Hash(String, String)) : Nil
+  started = Time.utc.to_unix_ms
+  binary = BUILD + "/kurt_tests" + EXE
+  case built = Process.run("iyi", ["build", BUILD + "/kurt_tests.iyi", "-o", binary], capture: false, env: env)
+  in ProcessResult
+    unless built.success?
+      STDERR.puts "kurt: the tests do not build"
+      exit 1
+    end
+  in ProcessError
+    fail("could not start iyi: " + built.message + " (is ~/.local/bin on PATH?)")
+  in Cancelled
+    exit 1
+  end
+  names = case listed = Process.run(binary, ["--list"], env: env)
+          in ProcessResult then listed.stdout.lines.map { |line| line.strip }.reject { |line| line.empty? }
+          in ProcessError  then fail("could not run " + binary + ": " + listed.message)
+          in Cancelled     then [] of String
+          end
+  picked = wanted.map { |arg| File.basename(arg).gsub(".iyi", "").gsub("_test", "") }
+  chosen = [] of Int32
+  names.each_with_index do |name, index|
+    chosen << index if picked.empty? || picked.includes?(name)
+  end
+  fail("no test matches " + wanted.join(" ")) if chosen.empty?
+  failures = 0
+  chosen.each do |index|
+    case ran = Process.run(binary, [index.to_s], env: env)
+    in ProcessResult
+      if ran.success? && ran.stdout.includes?("ok " + names[index])
+        puts "  ok    " + names[index]
+      else
+        failures += 1
+        puts "  FAIL  " + names[index]
+        (ran.stdout + ran.stderr).lines.each { |line| puts "        " + line unless line.empty? }
+      end
+    in ProcessError
+      fail("could not run " + binary + ": " + ran.message)
+    in Cancelled
+      exit 1
+    end
+  end
+  took = Time.utc.to_unix_ms - started
+  puts chosen.size.to_s + " tests, " + failures.to_s + " failures, " + (took // 1000).to_s + "." + (took % 1000 // 100).to_s + "s"
+  exit 1 if failures > 0
 end
 
 # Runs `kurt build`: a release binary in bin/.

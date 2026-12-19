@@ -1,0 +1,74 @@
+# Writes .kurt/build/kurt_tests.iyi: the application's tests as one program that runs a test by its index.
+module cmd/kurt/autoload/combined
+
+import std/text
+import cmd/kurt/autoload/imports::{test_imports}
+import cmd/kurt/autoload/source::{Source, split_imports, pragma, header, string_literal}
+
+# Returns the module of the tests, each a `def t_<name>`; *tests* pairs a name with its file.
+pub def combined_module(tests : Array(Tuple(String, Source)), schema_path : String, fixtures_dir : String, with_fixtures : Bool) : String
+  files = tests.map { |pair| pair[1] }
+  extra = ["import kurt/testing/fixtures::{reload_fixtures}", "import kurt/databases/datasource::{database, postgres?}",
+           "import kurt/databases/schema::{parse}", "import std/file", "import db/db/errors::{DBError}"]
+  out = header("kurt_tests", test_imports + extra, files)
+  hoisted = [] of String
+  seen = [] of String
+  bodies = ""
+  tests.each do |pair|
+    name = pair[0]
+    source = pair[1]
+    lines = split_imports(source.text)[1]
+    kept = [] of String
+    i = 0
+    while i < lines.size
+      line = lines[i]
+      if line.starts_with?("def ") || line.starts_with?("pub def ")
+        j = i
+        while j < lines.size && !(lines[j].starts_with?("end") && lines[j].strip == "end")
+          j += 1
+        end
+        j = lines.size - 1 if j >= lines.size
+        unless seen.includes?(line)
+          seen << line
+          text = ""
+          k = i
+          while k <= j
+            text += lines[k] + "\n"
+            k += 1
+          end
+          hoisted << pragma(source.path, i + 1) + text
+        end
+        # Blank lines keep the numbers of the lines after it.
+        k = i
+        while k <= j
+          kept << ""
+          k += 1
+        end
+        i = j + 1
+      else
+        kept << line
+        i += 1
+      end
+    end
+    bodies += "def t_" + name + " : Nil\n" + pragma(source.path, 1) + kept.join("\n") + "\nnil\nend\n\n"
+  end
+  out += hoisted.join("\n") + "\n" unless hoisted.empty?
+  out += bodies
+  out += "def reset_state : Nil\n"
+  if with_fixtures
+    out += "  case failure = reload_fixtures(database, postgres?, parse(File.read(" + string_literal(schema_path) + ")), " + string_literal(fixtures_dir) + ")\n"
+    out += "  in Nil     then nil\n  in DBError then raise \"loading test/fixtures: \" + failure.message\n  in String  then raise failure\n  end\n"
+  end
+  out += "  clear_deliveries\n  clear_jobs.as(Nil)\n  sign_out\n  nil\nend\n\n"
+  out += "which = Program.args[0]? || \"-1\"\n"
+  out += "if which == \"--list\"\n"
+  tests.each { |pair| out += "  puts " + string_literal(pair[0]) + "\n" }
+  out += "else\n  index = which.to_i\n"
+  n = 0
+  tests.each do |pair|
+    out += "  if index < 0 || index == " + n.to_s + "\n    reset_state\n    t_" + pair[0] + "()\n    puts \"ok " + pair[0] + "\"\n  end\n"
+    n += 1
+  end
+  out += "end\n"
+  out
+end
