@@ -83,3 +83,14 @@ assert deliveries.last.subject == "Welcome, Ada & <Bob>"
 clear_deliveries
 assert deliveries.empty?
 puts "mailer: all assertions passed"
+
+# a text mail prints a number as a page does, and does not escape
+buffer = TextBuffer.new
+buffer.print("Total: ")
+buffer.print(1250_i64)
+buffer.print(" / ")
+buffer.print(7)
+buffer.print(" / ")
+buffer.print(2.5)
+buffer.print(" <b>")
+assert buffer.to_s == "Total: 1250 / 7 / 2.5 <b>"
