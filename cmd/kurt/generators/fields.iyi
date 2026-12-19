@@ -12,8 +12,14 @@ import support/inflector::{pluralize, singularize, underscore, camelize, humaniz
 pub class Field
   getter name : String
   getter kind : String
+  # `deleted_at:time?`: the column may be NULL, and a string may be blank.
+  getter optional : Bool
 
-  def initialize(@name : String, @kind : String)
+  def initialize(@name : String, @kind : String, @optional : Bool = false)
+  end
+
+  def optional? : Bool
+    @optional
   end
 
   # `user:references` is the column `user_id`.
@@ -42,6 +48,12 @@ pub class Field
   end
 
   def sql_type(postgres : Bool) : String
+    full = column_type(postgres)
+    return full unless @optional
+    full.split(" NOT NULL")[0]
+  end
+
+  private def column_type(postgres : Bool) : String
     case @kind
     when "string"            then postgres ? "VARCHAR(255) NOT NULL DEFAULT ''" : "TEXT NOT NULL DEFAULT ''"
     when "text"              then "TEXT NOT NULL DEFAULT ''"
@@ -74,7 +86,8 @@ pub def normalize_kind(kind : String) : String?
 end
 
 # Parses `title:string body:text user:references`. A field with no type is
-# a string; an unknown type is an error naming it.
+# a string; an unknown type is an error naming it. A `?` after the type
+# (`deleted_at:time?`) makes the column nullable.
 pub def parse_fields(args : Array(String)) : Array(Field) | String
   fields = [] of Field
   args.each do |arg|
@@ -83,9 +96,12 @@ pub def parse_fields(args : Array(String)) : Array(Field) | String
     return "a field needs a name: " + arg if name.empty?
     return "`" + name + "` is a column Kurt writes itself" if ["id", "created_at", "updated_at"].includes?(name)
     raw = parts.size > 1 ? parts[1] : "string"
+    optional = raw.ends_with?("?")
+    raw = raw[0, raw.bytesize - 1] if optional
     kind = normalize_kind(raw)
     return "unknown type `" + raw + "` in " + arg + ": use string, text, int, float, bool, time, references or attachment" if kind.nil?
-    fields << Field.new(name, kind)
+    return "`" + name + ":" + raw + "?`: a reference or an attachment is always optional or required by its own rules" if optional && (kind == "references" || kind == "attachment")
+    fields << Field.new(name, kind, optional)
   end
   fields
 end

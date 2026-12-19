@@ -26,7 +26,7 @@ pub def model_file(names : Names, fields : Array(Field), known : Array(String)) 
   attached = fields.select(&.attachment?).map { |f| "  has_one_attached :" + f.name + "\n" }.join
   parts << attached unless attached.empty?
   # Text fields and links must be filled in; the rest is up to you.
-  required = fields.select { |f| f.kind == "string" || (f.reference? && known.includes?(camelize(f.name))) }
+  required = fields.select { |f| (f.kind == "string" && !f.optional?) || (f.reference? && known.includes?(camelize(f.name))) }
   unless required.empty?
     parts << "  validates " + required.map { |f| ":" + f.column }.join(", ") + ", presence: true\n"
   end
