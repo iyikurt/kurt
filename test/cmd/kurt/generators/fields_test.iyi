@@ -24,6 +24,20 @@ end
 assert parse_fields(["x:blob"]).is_a?(String)
 assert parse_fields(["id:int"]).is_a?(String)
 
+# a `?` after the type makes the column nullable
+case optional = parse_fields(["deleted_at:time?", "note:string?", "title"])
+in Array(Field)
+  assert optional[0].optional?
+  assert optional[0].sql_type(false) == "DATETIME"
+  assert optional[0].sql_type(true) == "TIMESTAMPTZ"
+  assert optional[1].sql_type(false) == "TEXT"
+  assert !optional[2].optional?
+  assert optional[2].sql_type(false) == "TEXT NOT NULL DEFAULT ''"
+in String
+  assert false
+end
+assert parse_fields(["owner:references?"]).is_a?(String)
+
 # a name iyi takes as a keyword cannot be a model or a field: the views would not build
 assert model_name_problem("macro").as(String).includes?("iyi keyword")
 assert model_name_problem("end").is_a?(String)

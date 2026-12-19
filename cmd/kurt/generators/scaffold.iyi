@@ -322,7 +322,7 @@ pub def scaffold_test(app : String, names : Names, fields : Array(Field)) : Stri
             end
     body << names.singular + "%5B" + field.column + "%5D=" + value
   end
-  blank = fields.find { |f| f.kind == "string" }
+  blank = fields.find { |f| f.kind == "string" && !f.optional? }
   invalid = blank ? "\n# a blank " + blank.column + " is refused, and the form comes back\nres = dispatch(app, form_request(\"POST\", \"/" + names.plural + "\", \"" + names.singular + "%5B" + blank.column + "%5D=\")).response\nassert res.status_code == 422\nassert " + names.model + ".count.as(Int64) == 0\n" : ""
   <<-IYI
   # `kurt test` runs this against db/test.sqlite3, freshly migrated, through
