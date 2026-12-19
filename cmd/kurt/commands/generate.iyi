@@ -27,11 +27,12 @@ import cmd/kurt/generators/mailer::*
 import cmd/kurt/generators/model::{model_file, add_has_many, create_table_migration, empty_migration, attachments_migration}
 import cmd/kurt/generators/scaffold::*
 import cmd/kurt/generators/stylesheet::{with_form_classes}
+import cmd/kurt/locales::{locale_file}
 import cmd/kurt/tailwind::{CSS_INPUT, tailwind_app?}
 
 # Runs `kurt generate KIND ...`.
 pub def cmd_generate(args : Array(String)) : Nil
-  fail("usage: kurt generate (scaffold|model|controller|migration|mailer|job) NAME ..., or kurt generate authentication") if args.empty?
+  fail("usage: kurt generate (scaffold|model|controller|migration|mailer|job) NAME ..., kurt generate locale LANGUAGE, or kurt generate authentication") if args.empty?
   kind = args[0]
   app = require_app
   case kind
@@ -74,9 +75,20 @@ pub def cmd_generate(args : Array(String)) : Nil
     gen_mailer(name, rest)
   when "job"
     gen_job(name)
+  when "locale"
+    gen_locale(name)
   else
     fail("unknown generator `" + kind + "`: scaffold, model, controller, migration or mailer")
   end
+end
+
+# config/locales/<language>.yml: every message Kurt has, in English, to translate.
+def gen_locale(language : String) : Nil
+  fail("`" + language + "` is not a language name: letters, digits, - and _, as in `tr` or `pt-BR`") unless language.size > 0 && language.chars.all? { |c| c.ascii_alphanumeric? || c == '-' || c == '_' }
+  path = "config/locales/" + language + ".yml"
+  fail(path + " exists already") if File.exists?(path)
+  write(path, locale_file(language))
+  puts "Translate the text in " + path + ", then `set_locale \"" + language + "\"` in config/application.iyi."
 end
 
 # A model and its migration, and `has_many` in each model it references.

@@ -9,6 +9,7 @@ import std/random::{Random}
 import support/inflector::{underscore}
 import version
 import cmd/kurt/console::{fail, say, write}
+import cmd/kurt/locales::{locale_file}
 import cmd/kurt/generators/agents::{agents_md, claude_md}
 import cmd/kurt/generators/application::*
 import cmd/kurt/generators/stylesheet::{tailwind_css, stylesheet}
@@ -85,6 +86,7 @@ pub def cmd_new(args : Array(String)) : Nil
     write("db/migrations/.keep", "")
     write("test/fixtures/.keep", "")
     write("db/seeds.iyi", seeds_file)
+    write("config/locales/en.yml", locale_file("en"))
     write(".gitignore", gitignore(daisy))
     write("AGENTS.md", agents_md(name))
     write("CLAUDE.md", claude_md)

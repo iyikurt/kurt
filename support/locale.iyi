@@ -23,7 +23,7 @@ module support/locale
 
 import std/text
 import std/mutex::{Mutex}
-import support/inflector::{humanize, underscore}
+import support/inflector::{humanize, underscore, pluralize}
 
 # Every language's messages, flat: "tr" => {"errors.blank" => "boş olamaz"}.
 TABLES = Mutex.new { {} of String => Hash(String, String) }
@@ -80,8 +80,150 @@ def default_message(key : String) : String?
   when "authentication.mailer.unlock_instructions" then "Unlock instructions"
   when "authentication.mailer.email_changed" then "Email Changed"
   when "authentication.mailer.password_change" then "Password Changed"
+  when "ui.new"                                 then "New %{model}"
+  when "ui.editing"                             then "Editing %{model}"
+  when "ui.edit"                                then "Edit"
+  when "ui.show"                                then "Show"
+  when "ui.delete"                              then "Delete"
+  when "ui.delete_this"                         then "Delete this %{model}"
+  when "ui.confirm_delete"                      then "Delete this %{model}?"
+  when "ui.back_to"                             then "Back to %{models}"
+  when "ui.none_yet"                            then "No %{models} yet."
+  when "ui.select_prompt"                       then "Select a %{field}"
+  when "ui.previous"                            then "Previous"
+  when "ui.next"                                then "Next"
+  when "ui.page"                                then "Page %{page} of %{pages}"
+  when "ui.record"                              then "%{model} %{id}"
+  when "ui.created"                             then "%{model} was created."
+  when "ui.updated"                             then "%{model} was updated."
+  when "ui.deleted"                             then "%{model} was deleted."
+  when "authentication.views.sign_in"           then "Sign in"
+  when "authentication.views.sign_up"           then "Sign up"
+  when "authentication.views.sign_out"          then "Sign out"
+  when "authentication.views.remember_me"       then "Remember me"
+  when "authentication.views.password_hint"     then "8 characters or more"
+  when "authentication.views.leave_blank"       then "Leave it blank to keep the current one"
+  when "authentication.views.current_password_hint"  then "Needed to confirm the changes"
+  when "authentication.views.update"            then "Update"
+  when "authentication.views.account"           then "Account"
+  when "authentication.views.cancel_account"    then "Cancel my account"
+  when "authentication.views.are_you_sure"      then "Are you sure?"
+  when "authentication.views.forgot"            then "Forgot your password?"
+  when "authentication.views.send_reset"        then "Send me password reset instructions"
+  when "authentication.views.change_password_title"  then "Change your password"
+  when "authentication.views.new_password"      then "New password"
+  when "authentication.views.confirm_new_password"  then "Confirm new password"
+  when "authentication.views.change_my_password"  then "Change my password"
+  when "authentication.views.resend_confirmation"  then "Resend confirmation instructions"
+  when "authentication.views.resend_unlock"     then "Resend unlock instructions"
+  when "authentication.views.no_confirmation"   then "Didn't receive confirmation instructions?"
+  when "authentication.views.no_unlock"         then "Didn't receive unlock instructions?"
+  when "authentication.mail.hello"              then "Hello %{name}!"
+  when "authentication.mail.confirmation_intro"  then "You can confirm your account email through the link below:"
+  when "authentication.mail.confirmation_button"  then "Confirm my account"
+  when "authentication.mail.reset_intro"        then "Someone has requested a link to change your password. You can do this through the link below."
+  when "authentication.mail.reset_button"       then "Change my password"
+  when "authentication.mail.reset_outro"        then "If you didn't request this, please ignore this email. Your password won't change until you access the link above and create a new one."
+  when "authentication.mail.unlock_intro"       then "Your account has been locked due to an excessive number of unsuccessful sign in attempts. Click the link below to unlock your account:"
+  when "authentication.mail.unlock_button"      then "Unlock my account"
   else                                       nil
   end
+end
+
+# Returns every key `default_message` answers, in the order a locale file
+# lists them: what `kurt new` and `kurt generate locale` write out.
+pub def default_keys : Array(String)
+  ["errors.format",
+   "errors.blank",
+   "errors.too_short",
+   "errors.too_long",
+   "errors.wrong_length",
+   "errors.invalid",
+   "errors.inclusion",
+   "errors.taken",
+   "errors.not_a_number",
+   "errors.not_a_date",
+   "errors.not_true_or_false",
+   "errors.confirmation",
+   "errors.password_too_long",
+   "errors.header",
+   "errors.content_type",
+   "errors.file_too_large",
+   "helpers.submit.create",
+   "helpers.submit.update",
+   "authentication.invalid",
+   "authentication.last_attempt",
+   "authentication.locked",
+   "authentication.unconfirmed",
+   "authentication.unauthenticated",
+   "authentication.timeout",
+   "authentication.signed_in",
+   "authentication.signed_out",
+   "authentication.signed_up",
+   "authentication.signed_up_but_unconfirmed",
+   "authentication.updated",
+   "authentication.destroyed",
+   "authentication.send_reset_instructions",
+   "authentication.reset_token_invalid",
+   "authentication.password_updated",
+   "authentication.password_updated_not_active",
+   "authentication.send_confirmation_instructions",
+   "authentication.confirmed",
+   "authentication.confirmation_token_invalid",
+   "authentication.send_unlock_instructions",
+   "authentication.unlocked",
+   "authentication.unlock_token_invalid",
+   "authentication.mailer.confirmation_instructions",
+   "authentication.mailer.reset_password_instructions",
+   "authentication.mailer.unlock_instructions",
+   "authentication.mailer.email_changed",
+   "authentication.mailer.password_change",
+   "ui.new",
+   "ui.editing",
+   "ui.edit",
+   "ui.show",
+   "ui.delete",
+   "ui.delete_this",
+   "ui.confirm_delete",
+   "ui.back_to",
+   "ui.none_yet",
+   "ui.select_prompt",
+   "ui.previous",
+   "ui.next",
+   "ui.page",
+   "ui.record",
+   "ui.created",
+   "ui.updated",
+   "ui.deleted",
+   "authentication.views.sign_in",
+   "authentication.views.sign_up",
+   "authentication.views.sign_out",
+   "authentication.views.remember_me",
+   "authentication.views.password_hint",
+   "authentication.views.leave_blank",
+   "authentication.views.current_password_hint",
+   "authentication.views.update",
+   "authentication.views.account",
+   "authentication.views.cancel_account",
+   "authentication.views.are_you_sure",
+   "authentication.views.forgot",
+   "authentication.views.send_reset",
+   "authentication.views.change_password_title",
+   "authentication.views.new_password",
+   "authentication.views.confirm_new_password",
+   "authentication.views.change_my_password",
+   "authentication.views.resend_confirmation",
+   "authentication.views.resend_unlock",
+   "authentication.views.no_confirmation",
+   "authentication.views.no_unlock",
+   "authentication.mail.hello",
+   "authentication.mail.confirmation_intro",
+   "authentication.mail.confirmation_button",
+   "authentication.mail.reset_intro",
+   "authentication.mail.reset_button",
+   "authentication.mail.reset_outro",
+   "authentication.mail.unlock_intro",
+   "authentication.mail.unlock_button"]
 end
 
 # Adds *entries* (flat keys and messages) to *locale*'s table; a key given
@@ -148,4 +290,10 @@ end
 # What a model is called on the page: `models.<model>`, or its name.
 pub def model_name(model : String) : String
   message?("models." + underscore(model)) || humanize(underscore(model))
+end
+
+# What several of a model are called on the page: `models_plural.<model>`, or
+# the model's name made plural ("Post" is "Posts").
+pub def model_name_plural(model : String) : String
+  message?("models_plural." + underscore(model)) || humanize(pluralize(underscore(model)))
 end
