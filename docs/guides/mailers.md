@@ -26,6 +26,13 @@ Hello <%= @user.name %>, welcome!
 UserMailer.welcome(user).deliver_now!      # in an action: Message | DeliveryError
 ```
 
+- A mailer method answers a `Message`, so `!` does not work inside it:
+  `@customer = order.customer!` stops the build with `method
+  OrderMailer.confirmation must return Message but it is returning
+  (DBError | Message | NotFound)`. Load what the mail needs before calling
+  it and pass it in (`OrderMailer.confirmation(order, customer)`), or
+  handle the answer in the method: `if (c = order.customer?).is_a?(Customer)`
+  (`?` answers nil for a missing row).
 - `mail` renders `app/views/<mailer>/<method>.text.eiy` and `.html.eiy`.
   Both are optional, but one must exist; with both, the mail is
   `multipart/alternative`.
