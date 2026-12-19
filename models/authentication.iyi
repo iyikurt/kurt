@@ -64,7 +64,11 @@ end
 # `maximum_attempts:` and `unlock_in:` (seconds) for lock,
 # `remember_for:` (seconds) for remember_me, `timeout_in:` (seconds) for
 # timeout, `reset_password_within:` and `confirm_within:` (seconds).
-pub macro authentication(*modules, authentication_key = :email, password_length = 8, maximum_attempts = 5, unlock_in = 3600,
+# `sign_up_fields: [:name, :phone]` lists the text columns sign-up and the
+# account page ask for besides the address and the password (none when it is
+# not said); the generated controllers read it, so a column such as `role` or
+# `name` is never asked for unless it is named here.
+pub macro authentication(*modules, sign_up_fields = nil, authentication_key = :email, password_length = 8, maximum_attempts = 5, unlock_in = 3600,
                  remember_for = 1209600, timeout_in = 1800, reset_password_within = 21600, confirm_within = 259200)
   {% names = modules.map(&.id.stringify) %}
   {% for name in names %}
