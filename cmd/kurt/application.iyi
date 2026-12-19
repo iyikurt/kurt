@@ -14,6 +14,7 @@ import testing/fixtures::{FixtureSet, read_fixture_sets}
 import version
 import cmd/kurt/autoload/source::{Source}
 import cmd/kurt/console::{fail}
+import cmd/kurt/paths::{current_dir}
 import cmd/kurt/generators/authentication/scopes::{AUTH_COLUMNS, AuthScope, auth_for_scopes, auth_modules_of, auth_key_of}
 import cmd/kurt/locales::{Message, parse_locale}
 import cmd/kurt/version_check::{version_mismatch}
@@ -51,7 +52,7 @@ end
 # Returns a folder's .iyi files, by name.
 pub def sources(dir : String) : Array(Source)
   return [] of Source unless Dir.exists?(dir)
-  root = Dir.current
+  root = current_dir
   Dir.entries(dir).select { |f| f.ends_with?(".iyi") }.sorted.map do |file|
     path = dir + "/" + file
     Source.new(root + "/" + path, File.read(path))
@@ -60,7 +61,7 @@ end
 
 # Returns one file, or nil when the application does not have it.
 pub def source?(path : String) : Source?
-  File.exists?(path) ? Source.new(Dir.current + "/" + path, File.read(path)) : nil
+  File.exists?(path) ? Source.new(current_dir + "/" + path, File.read(path)) : nil
 end
 
 # Returns where a model's file is.

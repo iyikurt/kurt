@@ -19,6 +19,7 @@ import cmd/kurt/autoload/models::{models_module, model_tables, missing_tables}
 import cmd/kurt/autoload/source::{Source}
 import cmd/kurt/autoload/tests::{test_module, fixtures_module}
 import cmd/kurt/console::{fail}
+import cmd/kurt/paths::{current_dir, absolute?}
 import cmd/kurt/generators/authentication/controllers::{auth_controller}
 import cmd/kurt/generators/authentication/mailer::{auth_mailer, auth_mail_names, auth_mail_view}
 import cmd/kurt/generators/authentication/scopes::{auth_routes_source}
@@ -32,7 +33,7 @@ pub BUILD = ".kurt/build"
 # Writes the application's files as the modules iyi compiles, into .kurt/build.
 # Returns the entry file's path.
 pub def build_app(name : String, tests : Bool = false) : String
-  root = Dir.current
+  root = current_dir
   mod = File.read("iyi.mod").lines.map { |line| from_root(line, root) }
   emit(BUILD + "/iyi.mod", mod.join("\n") + "\n")
   emit(BUILD + "/iyi.sum", File.read("iyi.sum")) if File.exists?("iyi.sum")
@@ -85,7 +86,7 @@ pub def from_root(line : String, root : String) : String
   arrow = stripped.index("=> ")
   return line if arrow.nil? || !stripped.starts_with?("replace ")
   target = stripped[arrow + 3, stripped.bytesize].strip
-  target.starts_with?("/") ? line : stripped[0, arrow + 3] + root + "/" + target
+  absolute?(target) ? line : stripped[0, arrow + 3] + root + "/" + target
 end
 
 # Where Kurt's own authentication controllers and views go in a build.
@@ -108,7 +109,7 @@ def auth_sources(tables : Array(Table)) : Tuple(Array(Source), Array(Source))
     end
   end
   return {controllers, mailers} if scopes.empty?
-  root = Dir.current
+  root = current_dir
   daisy = tailwind_app?
   scopes.each do |scope|
     paths = {"layout" => root + "/app/views/layouts/application.eiy"}
