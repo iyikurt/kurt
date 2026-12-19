@@ -84,3 +84,6 @@ assert !index_view(photo, photo_fields).includes?("image")
 
 # the test
 assert scaffold_test("blog", Names.new("User"), [Field.new("email", "string")]).includes?("user%5Bemail%5D=example%40example.com")
+# the values a valid form sends are one variable, for the developer to change when a validation refuses them
+assert scaffold_test("blog", Names.new("User"), [Field.new("email", "string")]).includes?("valid_form = \"user%5Bemail%5D=example%40example.com\"")
+assert scaffold_test("blog", Names.new("User"), [Field.new("email", "string")]).includes?("form_request(\"POST\", \"/users\", valid_form)")

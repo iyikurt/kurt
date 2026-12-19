@@ -340,8 +340,11 @@ pub def scaffold_test(app : String, names : Names, fields : Array(Field)) : Stri
   res = dispatch(app, "GET", "/#{names.plural}").response
   assert res.status_code == 200
   #{invalid}
-  # a valid form creates one and redirects to it
-  res = dispatch(app, form_request("POST", "/#{names.plural}", "#{body.join("&")}")).response
+  # a valid form creates one and redirects to it. These are the values it
+  # sends: change one here when a validation (format, inclusion, uniqueness)
+  # refuses "Example".
+  valid_form = "#{body.join("&")}"
+  res = dispatch(app, form_request("POST", "/#{names.plural}", valid_form)).response
   assert res.status_code == 303
   #{names.singular} = #{names.model}.last?.as(#{names.model})
   assert res.headers["Location"]? == "/#{names.plural}/" + #{names.singular}.id.to_s
