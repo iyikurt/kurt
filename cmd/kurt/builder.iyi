@@ -12,6 +12,7 @@ import std/process::{Process, ProcessResult, ProcessError}
 import std/time::{Time}
 import databases/schema::{Table}
 import cmd/kurt/application::{SCHEMA, read_schema, sources, source?, migration_makes?, read_locales, read_fixtures, auth_scopes}
+import cmd/kurt/autoload/combined::{combined_module}
 import cmd/kurt/autoload/controllers::{controllers_module, mailers_module}
 import cmd/kurt/autoload/entry::{entry_module, routes_module}
 import cmd/kurt/autoload/jobs::{jobs_module}
@@ -68,12 +69,16 @@ pub def build_app(name : String, tests : Bool = false) : String
   if tests
     model_pairs = [] of Tuple(String, String)
     models.each { |source| model_tables(source.text).each { |pair| model_pairs << pair } }
-    emit(BUILD + "/app/fixtures.iyi", fixtures_module(read_fixtures, model_pairs, root + "/test/fixtures", root + "/" + SCHEMA))
+    fixture_sets = read_fixtures
+    emit(BUILD + "/app/fixtures.iyi", fixtures_module(fixture_sets, model_pairs, root + "/test/fixtures", root + "/" + SCHEMA))
+    named = [] of Tuple(String, Source)
     sources("test").each do |source|
       next unless source.path.ends_with?("_test.iyi")
       file = File.basename(source.path)
       emit(BUILD + "/" + file, test_module(file[0, file.size - 4], source))
+      named << {file[0, file.size - 9], source}
     end
+    emit(BUILD + "/kurt_tests.iyi", combined_module(named, root + "/" + SCHEMA, root + "/test/fixtures", !fixture_sets.empty?))
   end
   entry
 end

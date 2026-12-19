@@ -50,8 +50,9 @@ Usage:
   kurt dev [-p PORT] [--no-reload]       run the application; rebuild and reload on change
   kurt routes                            every route: verb, path, controller#action
   kurt jobs                              run the background jobs worker on its own
-  kurt test                              run every test/*_test.iyi on a fresh test database,
-                                         with test/fixtures/*.yml loaded
+  kurt test [FILE...] [--separate]       run every test/*_test.iyi (or the FILEs) on a fresh test
+                                         database with test/fixtures/*.yml loaded, built as ONE
+                                         program; --separate builds one program per file
   kurt build                             a release binary in bin/NAME
   kurt export [-o DIR] [PATH...]         the application as static files in DIR (dist):
                                          every GET page without parameters, the pages
