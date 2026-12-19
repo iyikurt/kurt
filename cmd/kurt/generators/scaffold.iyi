@@ -26,7 +26,8 @@ pub def scaffold_controller(names : Names, fields : Array(Field), labels : Hash(
     target = camelize(field.name)
     list = pluralize(underscore(target))
     list_filters += "  before_action :set_" + list + ", only: [:new, :create, :edit, :update]\n"
-    list_methods += "  # The " + humanize(list).downcase + " the form's select offers.\n"
+    list_methods += "  # The " + humanize(list).downcase + " the form's select offers: every row, on each render of the form.\n"
+    list_methods += "  # For a table of thousands, ask for a number field, or `.limit(n)` and a search, instead.\n"
     list_methods += "  private def set_" + list + "\n    @" + list + " = " + target + ".order(:" + shown_by + ").all!\n  end\n\n"
   end
   # The list shows each reference's name: load them with the rows, so the
@@ -321,7 +322,7 @@ pub def scaffold_test(app : String, names : Names, fields : Array(Field)) : Stri
             end
     body << names.singular + "%5B" + field.column + "%5D=" + value
   end
-  blank = fields.find { |f| f.kind == "string" }
+  blank = fields.find { |f| f.kind == "string" && !f.optional? }
   invalid = blank ? "\n# a blank " + blank.column + " is refused, and the form comes back\nres = dispatch(app, form_request(\"POST\", \"/" + names.plural + "\", \"" + names.singular + "%5B" + blank.column + "%5D=\")).response\nassert res.status_code == 422\nassert " + names.model + ".count.as(Int64) == 0\n" : ""
   <<-IYI
   # `kurt test` runs this against db/test.sqlite3, freshly migrated, through

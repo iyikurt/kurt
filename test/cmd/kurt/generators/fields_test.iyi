@@ -30,6 +30,29 @@ assert parse_fields(["order:int"]).as(String).includes?("order_value")
 assert parse_fields(["group:references"]).is_a?(Array(Field))   # the column is group_id
 assert parse_fields(["primary_image:bool"]).is_a?(Array(Field))
 
+# a `?` after the type makes the column nullable
+case optional = parse_fields(["deleted_at:time?", "note:string?", "title"])
+in Array(Field)
+  assert optional[0].optional?
+  assert optional[0].sql_type(false) == "DATETIME"
+  assert optional[0].sql_type(true) == "TIMESTAMPTZ"
+  assert optional[1].sql_type(false) == "TEXT"
+  assert !optional[2].optional?
+  assert optional[2].sql_type(false) == "TEXT NOT NULL DEFAULT ''"
+in String
+  assert false
+end
+assert parse_fields(["owner:references?"]).is_a?(String)
+
+# a name iyi takes as a keyword cannot be a model or a field: the views would not build
+assert model_name_problem("macro").as(String).includes?("iyi keyword")
+assert model_name_problem("end").is_a?(String)
+assert model_name_problem("post").nil?
+assert model_name_problem("canned_reply").nil?
+assert parse_fields(["end:string"]).is_a?(String)
+assert parse_fields(["class:references"]).is_a?(String)
+assert parse_fields(["ended_at:time", "name"]).is_a?(Array(Field))
+
 # an attachment
 photo_fields = parse_fields(["title:string", "image:attachment"]).as(Array(Field))
 assert photo_fields[1].attachment?

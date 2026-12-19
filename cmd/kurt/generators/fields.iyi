@@ -12,8 +12,14 @@ import support/inflector::{pluralize, singularize, underscore, camelize, humaniz
 pub class Field
   getter name : String
   getter kind : String
+  # `deleted_at:time?`: the column may be NULL, and a string may be blank.
+  getter optional : Bool
 
-  def initialize(@name : String, @kind : String)
+  def initialize(@name : String, @kind : String, @optional : Bool = false)
+  end
+
+  def optional? : Bool
+    @optional
   end
 
   # `user:references` is the column `user_id`.
@@ -42,6 +48,12 @@ pub class Field
   end
 
   def sql_type(postgres : Bool) : String
+    full = column_type(postgres)
+    return full unless @optional
+    full.split(" NOT NULL")[0]
+  end
+
+  private def column_type(postgres : Bool) : String
     case @kind
     when "string"            then postgres ? "VARCHAR(255) NOT NULL DEFAULT ''" : "TEXT NOT NULL DEFAULT ''"
     when "text"              then "TEXT NOT NULL DEFAULT ''"
@@ -81,8 +93,24 @@ pub SQL_RESERVED = ["add", "all", "alter", "and", "as", "asc", "between", "by", 
                     "or", "order", "primary", "references", "set", "table", "then", "to", "union", "unique", "update",
                     "values", "when", "where"]
 
+# Words iyi will not take as a variable, a parameter or a block parameter
+# (`|macro|`): a model or a field named one makes generated views, controllers
+# and models that do not build.
+pub RESERVED_NAMES = ["begin", "nil", "true", "false", "yield", "with", "abstract", "def", "macro", "require", "case",
+                      "select", "if", "unless", "include", "extend", "class", "struct", "module", "enum", "while",
+                      "until", "return", "next", "break", "lib", "fun", "alias", "pointerof", "sizeof", "offsetof",
+                      "instance_sizeof", "typeof", "private", "protected", "asm", "out", "self", "in", "end",
+                      "alignof", "instance_alignof"]
+
+# Returns why a model cannot be called *singular* (`macro`), or nil.
+pub def model_name_problem(singular : String) : String?
+  return nil unless RESERVED_NAMES.includes?(singular)
+  "`" + singular + "` is an iyi keyword: the scaffold uses it as a variable name, so the app would not build. Name the model something else, e.g. `" + camelize(singular) + "Item`."
+end
+
 # Parses `title:string body:text user:references`. A field with no type is
-# a string; an unknown type is an error naming it.
+# a string; an unknown type is an error naming it. A `?` after the type
+# (`deleted_at:time?`) makes the column nullable.
 pub def parse_fields(args : Array(String)) : Array(Field) | String
   fields = [] of Field
   args.each do |arg|
@@ -90,13 +118,18 @@ pub def parse_fields(args : Array(String)) : Array(Field) | String
     name = underscore(parts[0])
     return "a field needs a name: " + arg if name.empty?
     return "`" + name + "` is a column Kurt writes itself" if ["id", "created_at", "updated_at"].includes?(name)
+    return "`" + name + "` is an iyi keyword, so a field cannot be named so: try `" + name + "_name` or `" + name + "_kind`" if RESERVED_NAMES.includes?(name)
     raw = parts.size > 1 ? parts[1] : "string"
+    optional = raw.ends_with?("?")
+    raw = raw[0, raw.bytesize - 1] if optional
     kind = normalize_kind(raw)
     return "unknown type `" + raw + "` in " + arg + ": use string, text, int, float, bool, time, references or attachment" if kind.nil?
     if kind != "references" && kind != "attachment" && SQL_RESERVED.includes?(name)
       return "`" + name + "` is an SQL keyword, so a column cannot be named so (its migration would not run): try `" + (kind == "bool" ? "is_" + name : name + "_value") + "`"
     end
-    fields << Field.new(name, kind)
+
+    return "`" + name + ":" + raw + "?`: a reference or an attachment is always optional or required by its own rules" if optional && (kind == "references" || kind == "attachment")
+    fields << Field.new(name, kind, optional)
   end
   fields
 end
