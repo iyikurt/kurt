@@ -85,6 +85,14 @@ pub def normalize_kind(kind : String) : String?
   end
 end
 
+# Words SQL takes as syntax: a column named one makes a migration that does
+# not run (`primary BOOLEAN ...`: near "BOOLEAN": syntax error).
+pub SQL_RESERVED = ["add", "all", "alter", "and", "as", "asc", "between", "by", "check", "column", "constraint", "create",
+                    "default", "delete", "desc", "distinct", "drop", "else", "exists", "foreign", "from", "group",
+                    "having", "index", "insert", "into", "is", "join", "key", "like", "limit", "not", "null", "on",
+                    "or", "order", "primary", "references", "set", "table", "then", "to", "union", "unique", "update",
+                    "values", "when", "where"]
+
 # Words iyi will not take as a variable, a parameter or a block parameter
 # (`|macro|`): a model or a field named one makes generated views, controllers
 # and models that do not build.
@@ -116,6 +124,10 @@ pub def parse_fields(args : Array(String)) : Array(Field) | String
     raw = raw[0, raw.bytesize - 1] if optional
     kind = normalize_kind(raw)
     return "unknown type `" + raw + "` in " + arg + ": use string, text, int, float, bool, time, references or attachment" if kind.nil?
+    if kind != "references" && kind != "attachment" && SQL_RESERVED.includes?(name)
+      return "`" + name + "` is an SQL keyword, so a column cannot be named so (its migration would not run): try `" + (kind == "bool" ? "is_" + name : name + "_value") + "`"
+    end
+
     return "`" + name + ":" + raw + "?`: a reference or an attachment is always optional or required by its own rules" if optional && (kind == "references" || kind == "attachment")
     fields << Field.new(name, kind, optional)
   end
