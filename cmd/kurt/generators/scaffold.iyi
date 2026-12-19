@@ -35,11 +35,17 @@ pub def scaffold_controller(names : Names, fields : Array(Field), labels : Hash(
   listing = shown_refs.empty? ? names.model + ".order_desc(:id)" : names.model + ".includes(" + shown_refs.join(", ") + ").order_desc(:id)"
   <<-IYI
   class #{names.controller} < ApplicationController
+    @current_page : Int32 = 1
+    @last_page : Int32 = 1
     before_action :set_#{names.singular}, only: [:show, :edit, :update, :destroy]
   #{list_filters}
     # GET /#{names.plural}
     def index
-      @#{names.plural} = #{listing}.paginate(params[:page]?, per: 25).all!
+      @current_page = (params[:page]? || "1").to_i? || 1
+      @current_page = 1 if @current_page < 1
+      @last_page = ((#{names.model}.count! + 24) // 25).to_i32
+      @last_page = 1 if @last_page < 1
+      @#{names.plural} = #{listing}.paginate(@current_page, per: 25).all!
       render "#{view}index"
     end
 
@@ -137,7 +143,8 @@ pub def index_view(names : Names, fields : Array(Field), labels : Hash(String, S
   out += "      <td class=\"row-actions\">\n        <%= link_to \"Edit\", path_to(" + names.singular + ") + \"/edit\" %>\n"
   out += "        <%= button_to \"Delete\", path_to(" + names.singular + "), method: :delete, class: \"link danger\", confirm: \"Delete this " + names.human.downcase + "?\" %>\n"
   out += "      </td>\n"
-  out += "    </tr>\n  <% end %>\n  </tbody>\n</table>\n<% end %>\n"
+  out += "    </tr>\n  <% end %>\n  </tbody>\n</table>\n"
+  out += "<% if @last_page > 1 %>\n<nav class=\"pager\">\n  <% if @current_page > 1 %><a href=\"?page=<%= @current_page - 1 %>\">Previous</a><% end %>\n  <span>Page <%= @current_page %> of <%= @last_page %></span>\n  <% if @current_page < @last_page %><a href=\"?page=<%= @current_page + 1 %>\">Next</a><% end %>\n</nav>\n<% end %>\n<% end %>\n"
   out
 end
 
@@ -258,7 +265,8 @@ def daisy_index_view(names : Names, fields : Array(Field), labels : Hash(String,
   out += "      <td class=\"text-right whitespace-nowrap\">\n        <%= link_to \"Edit\", path_to(" + names.singular + ") + \"/edit\", class: \"btn btn-ghost btn-xs\" %>\n"
   out += "        <%= button_to \"Delete\", path_to(" + names.singular + "), method: :delete, class: \"btn btn-ghost btn-xs text-error\", confirm: \"Delete this " + names.human.downcase + "?\" %>\n"
   out += "      </td>\n"
-  out += "    </tr>\n  <% end %>\n  </tbody>\n</table>\n</div>\n<% end %>\n"
+  out += "    </tr>\n  <% end %>\n  </tbody>\n</table>\n</div>\n"
+  out += "<% if @last_page > 1 %>\n<div class=\"join mt-6 flex justify-center\">\n  <% if @current_page > 1 %><a class=\"join-item btn\" href=\"?page=<%= @current_page - 1 %>\">Previous</a><% end %>\n  <span class=\"join-item btn btn-disabled\">Page <%= @current_page %> of <%= @last_page %></span>\n  <% if @current_page < @last_page %><a class=\"join-item btn\" href=\"?page=<%= @current_page + 1 %>\">Next</a><% end %>\n</div>\n<% end %>\n<% end %>\n"
   out
 end
 
