@@ -1,0 +1,25 @@
+# Paths the same on Windows, Linux and macOS: Kurt writes them into iyi source,
+# where a `\U` is an escape, and tells absolute ones from relative ones.
+module cmd/kurt/paths
+
+import std/text
+import std/dir::{Dir}
+
+# Returns *path* with `/` between its folders, which every system reads.
+pub def portable(path : String) : String
+  path.gsub("\\", "/")
+end
+
+# Returns the folder kurt runs in, with `/` between its folders.
+pub def current_dir : String
+  portable(Dir.current)
+end
+
+# Returns whether *path* starts at a root: `/src`, `\\server\share`, `C:/src`
+# and `C:\src` do; `src`, `../src` and `C:src` do not.
+pub def absolute?(path : String) : Bool
+  return true if path.starts_with?("/") || path.starts_with?("\\")
+  return false if path.bytesize < 3
+  letter = path[0, 1].downcase
+  letter >= "a" && letter <= "z" && path[1, 1] == ":" && (path[2, 1] == "/" || path[2, 1] == "\\")
+end

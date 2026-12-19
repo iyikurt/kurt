@@ -26,7 +26,8 @@ caller, kind, view, layout = args[0], args[1], args[2], args[3]
 dir = File.dirname(caller)
 
 def located(path : String, dir : String) : String
-  path.starts_with?("/") ? path : dir + "/" + path
+  rooted = path.starts_with?("/") || path.starts_with?("\\") || (path.bytesize > 2 && path[1, 1] == ":" && (path[2, 1] == "/" || path[2, 1] == "\\"))
+  rooted ? path : dir + "/" + path
 end
 
 view_path = view + "." + kind + ".eiy"

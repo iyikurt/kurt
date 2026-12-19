@@ -11,6 +11,7 @@ import std/dir::{Dir}
 import std/file
 import std/process::{Process, ProcessResult, ProcessError}
 import cmd/kurt/console::{EXE, say}
+import cmd/kurt/paths::{portable}
 
 # The releases an application gets.
 pub TAILWIND_VERSION = "4.3.5"
@@ -110,7 +111,7 @@ end
 def kurt_cache : String
   {% if flag?(:win32) %}
     if local = Program.env("LOCALAPPDATA")
-      return local + "/kurt"
+      return portable(local) + "/kurt"
     end
   {% end %}
   base = Program.env("XDG_CACHE_HOME") || ((Program.env("HOME") || ".") + "/.cache")

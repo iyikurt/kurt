@@ -8,6 +8,8 @@ application's `iyi.mod` to its version.
 
 - `install.sh` and `install.ps1` install Kurt in one line, iyi included when it is
   missing; see the guide's Install section.
+- On Windows, the authentication pages and mails build: an application's path
+  (`C:\Users\...`) was written into the generated code with its `\` read as escapes.
 
 ## 0.5.0 (2026-12-14)
 
