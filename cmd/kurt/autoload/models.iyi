@@ -42,7 +42,7 @@ pub def model_lines(source : Source, tables : Array(Table) = [] of Table, schema
         first = true
         table.columns.each do |column|
           next if column.name == "id" || column.type.empty? || own.includes?(column.name)
-          out << (first ? pragma(schema_path, 1) : "") + "  property " + column.name + " : " + column.type
+          out << (first ? pragma(schema_path, 1) : "") + "  property " + column.name + " : " + column.type + (column.default_value.empty? ? "" : " = " + column.default_value)
           first = false
           resync = true
         end

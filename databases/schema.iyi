@@ -23,13 +23,16 @@ import db/db/core::{Database}
 import db/db/errors::{DBError}
 import support/environment::{postgres_url?}
 
-# A column: its name, its SQL type and its iyi type ("" for none).
+# A column: its name, its SQL type and its iyi type ("" for none), and the
+# iyi literal of its DEFAULT when that is not the zero value of its type
+# (`"member"`, `5`), else "".
 pub class Column
   getter name : String
   getter sql : String
   getter type : String
+  getter default_value : String
 
-  def initialize(@name : String, @sql : String, @type : String)
+  def initialize(@name : String, @sql : String, @type : String, @default_value : String = "")
   end
 end
 
@@ -65,27 +68,66 @@ pub def iyi_type(sql : String, nullable : Bool, postgres : Bool) : String
   nullable ? base + "?" : base
 end
 
+# Returns the iyi literal of a column's DEFAULT (*raw*, as the database holds
+# it), or "" for none, for a default that is the zero value of the type, and
+# for one that is not a plain value (CURRENT_TIMESTAMP, now(), an expression).
+# *type* is the column's iyi type.
+pub def default_literal(raw : String?, type : String) : String
+  return "" if raw.nil?
+  text = raw.strip
+  base = type.chomp("?")
+  if text.starts_with?("'")
+    close = text.rindex("'")
+    return "" if close.nil? || close == 0
+    inner = text[1, close - 1].gsub("''", "'")
+    return "" if inner.empty? || base != "String"
+    return "\"" + inner.gsub("\\", "\\\\").gsub("\"", "\\\"").gsub("#", "\\#") + "\""
+  end
+  case base
+  when "Int64"
+    value = text.to_i64?
+    value.nil? || value == 0 ? "" : value.to_s + "_i64"
+  when "Int32"
+    value = text.to_i?
+    value.nil? || value == 0 ? "" : value.to_s
+  when "Float64"
+    value = text.to_f?
+    value.nil? || value == 0.0 ? "" : value.to_s
+  when "Bool"
+    case text.downcase
+    when "1", "true" then "true"
+    else                  ""
+    end
+  else
+    ""
+  end
+end
+
 def sqlite_tables(db : Database) : Array(Table) | DBError
   names = db.query_all("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations' ORDER BY name", as: String)!
   names.map do |table|
     rows = db.query_all("SELECT name, type, \"notnull\", pk FROM pragma_table_info(?) ORDER BY cid", table, as: Tuple(String, String, Int64, Int64))!
+    defaults = db.query_all("SELECT name, dflt_value FROM pragma_table_info(?)", table, as: Tuple(String, String?))!
     columns = rows.map do |row|
       nullable = row[2] == 0 && row[3] == 0
-      Column.new(row[0], row[1], iyi_type(row[1], nullable, false))
+      type = iyi_type(row[1], nullable, false)
+      raw = defaults.find { |d| d[0] == row[0] }
+      Column.new(row[0], row[1], type, default_literal(raw ? raw[1] : nil, type))
     end
     Table.new(table, columns)
   end
 end
 
 def postgres_tables(db : Database) : Array(Table) | DBError
-  rows = db.query_all("SELECT table_name::text, column_name::text, data_type::text, is_nullable::text FROM information_schema.columns WHERE table_schema = current_schema() AND table_name <> 'schema_migrations' ORDER BY table_name, ordinal_position", as: Tuple(String, String, String, String))!
+  rows = db.query_all("SELECT table_name::text, column_name::text, data_type::text, is_nullable::text, column_default::text FROM information_schema.columns WHERE table_schema = current_schema() AND table_name <> 'schema_migrations' ORDER BY table_name, ordinal_position", as: Tuple(String, String, String, String, String?))!
   tables = [] of Table
   rows.each do |row|
     if tables.empty? || tables.last.name != row[0]
       tables << Table.new(row[0], [] of Column)
     end
     nullable = row[3] == "YES" && row[1] != "id"
-    tables.last.columns << Column.new(row[1], row[2], iyi_type(row[2], nullable, true))
+    type = iyi_type(row[2], nullable, true)
+    tables.last.columns << Column.new(row[1], row[2], type, default_literal(row[4], type))
   end
   tables
 end
@@ -106,7 +148,8 @@ pub def to_json(tables : Array(Table)) : String
   blocks = tables.map do |table|
     columns = table.columns.map do |c|
       typed = c.type.empty? ? "" : ", \"type\": " + quote(c.type)
-      "    {\"name\": " + quote(c.name) + ", \"sql\": " + quote(c.sql) + typed + "}"
+      fallback = c.default_value.empty? ? "" : ", \"default\": " + quote(c.default_value)
+      "    {\"name\": " + quote(c.name) + ", \"sql\": " + quote(c.sql) + typed + fallback + "}"
     end
     "  " + quote(table.name) + ": [\n" + columns.join(",\n") + "\n  ]"
   end
@@ -135,7 +178,7 @@ pub def parse(text : String) : Array(Table)
       next if fields.nil?
       column = text_field(fields, "name")
       next if column.empty?
-      columns << Column.new(column, text_field(fields, "sql"), text_field(fields, "type"))
+      columns << Column.new(column, text_field(fields, "sql"), text_field(fields, "type"), text_field(fields, "default"))
     end
     tables << Table.new(name, columns)
   end

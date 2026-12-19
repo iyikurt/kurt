@@ -49,3 +49,26 @@ in DBError
   STDERR.puts "FAILED: " + result.message
   exit 1
 end
+
+# a column's DEFAULT: the literal a model declares, nothing for a zero value or an expression
+assert default_literal("'member'", "String") == "\"member\""
+assert default_literal("'it''s'", "String") == "\"it's\""
+assert default_literal("'a#b'", "String") == "\"a\\#b\""
+assert default_literal("''", "String") == ""
+assert default_literal("5", "Int64") == "5_i64"
+assert default_literal("5", "Int32") == "5"
+assert default_literal("0", "Int64") == ""
+assert default_literal("2.5", "Float64") == "2.5"
+assert default_literal("1", "Bool") == "true"
+assert default_literal("0", "Bool") == ""
+assert default_literal("false", "Bool") == ""
+assert default_literal("CURRENT_TIMESTAMP", "Time") == ""
+assert default_literal("'member'::character varying", "String?") == "\"member\""
+assert default_literal(nil, "String") == ""
+assert to_json([Table.new("users", [Column.new("role", "TEXT", "String", "\"member\"")])]).includes?("\"default\": \"\\\"member\\\"\"")
+case parsed = parse(to_json([Table.new("users", [Column.new("role", "TEXT", "String", "\"member\""), Column.new("name", "TEXT", "String")])]))
+in Array(Table)
+  assert parsed[0].columns[0].default_value == "\"member\""
+  assert parsed[0].columns[1].default_value == ""
+end
+
