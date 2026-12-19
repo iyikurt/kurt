@@ -52,6 +52,19 @@ pub class TextBuffer
     @parts << text
   end
 
+  # A number, as `<%= order.total %>` prints in a page: its digits.
+  def print(number : Int32) : Nil
+    @parts << number.to_s
+  end
+
+  def print(number : Int64) : Nil
+    @parts << number.to_s
+  end
+
+  def print(number : Float64) : Nil
+    @parts << number.to_s
+  end
+
   def to_s : String
     @parts.join
   end
