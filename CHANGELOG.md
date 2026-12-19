@@ -4,6 +4,11 @@ A change marked **Breaking** needs something from an application. To move one to
 a release, install that release's `kurt` and change the `require` line in the
 application's `iyi.mod` to its version.
 
+## Unreleased
+
+- On Windows, `powershell -ExecutionPolicy Bypass -File script\windows.ps1` builds
+  Kurt, puts it on the `PATH` and prints its version, with no `make`.
+
 ## 0.5.0 (2026-12-14)
 
 - **Breaking:** Kurt's modules moved into a folder per library. An application
