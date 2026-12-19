@@ -21,7 +21,7 @@ import cmd/kurt/generators/authentication/mailer::{auth_mailer, auth_mail_names,
 import cmd/kurt/generators/authentication/scopes::*
 import cmd/kurt/generators/authentication/test::{AUTH_TEST_PASSWORD, auth_test}
 import cmd/kurt/generators/authentication/views::{auth_view_names, auth_view, auth_nav, auth_input, with_auth_classes}
-import cmd/kurt/generators/fields::{Field, parse_fields, Names, timestamp}
+import cmd/kurt/generators/fields::{Field, parse_fields, model_name_problem, Names, timestamp}
 import cmd/kurt/generators/job::{job_file_name, application_job, job_class, job_test, jobs_migration}
 import cmd/kurt/generators/mailer::*
 import cmd/kurt/generators/model::{model_file, add_has_many, create_table_migration, empty_migration, attachments_migration}
@@ -55,11 +55,17 @@ pub def cmd_generate(args : Array(String)) : Nil
   when "scaffold", "resource"
     fields = parse_fields(rest)
     fail(fields) if fields.is_a?(String)
-    gen_scaffold(app, Names.new(name), fields)
+    names = Names.new(name)
+    problem = model_name_problem(names.singular)
+    fail(problem) if problem
+    gen_scaffold(app, names, fields)
   when "model"
     fields = parse_fields(rest)
     fail(fields) if fields.is_a?(String)
-    gen_model(Names.new(name), fields)
+    names = Names.new(name)
+    problem = model_name_problem(names.singular)
+    fail(problem) if problem
+    gen_model(names, fields)
   when "controller"
     gen_controller(name, rest)
   when "migration"
@@ -286,11 +292,12 @@ def gen_authentication(app : String, extra : Array(String)) : Nil
   # A users scaffold has POST /users already, which signing up would be.
   routes = File.read("config/routes.iyi")
   base = routes.includes?("resources \"users\"") ? "auth" : nil
-  # What sign-up asks for besides the address: the other text columns.
+  # What sign-up asks for besides the address: nothing, until the model's
+  # `sign_up_fields: [...]` says.
   fields = [] of String
   if table = find(read_schema, "users")
-    skip = AUTH_COLUMNS + ["id", "email", "created_at", "updated_at"]
-    table.columns.each { |c| fields << c.name if c.type == "String" && !skip.includes?(c.name) }
+    asked = sign_up_fields_for("", "email", table.columns.map { |c| {c.name, c.type} })
+    fields = asked unless asked.is_a?(String)
   end
   scope = AuthScope.new("users", modules, "email", fields, base)
   add_route(auth_for_line(scope))
@@ -314,6 +321,9 @@ def gen_authentication(app : String, extra : Array(String)) : Nil
   puts "Authentication is in: " + modules.join(", ") + ". Next:"
   puts "  kurt db:migrate"
   puts "  kurt dev        # " + scope.path + "/sign_up, " + scope.path + "/sign_in"
+  puts ""
+  puts "Sign-up asks for the address and the password only. For more, name the columns:"
+  puts "`sign_up_fields: [:name, :phone]` on the model's `authentication` line."
   puts ""
   puts "A page that needs a signed-in user: `before_action :authenticate_user!` in its controller"
   puts "(or in ApplicationController, for every page). To change the pages:"

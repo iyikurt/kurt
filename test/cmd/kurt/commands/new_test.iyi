@@ -1,0 +1,17 @@
+module test/cmd/kurt/commands/new_test
+
+import cmd/kurt/commands/new::{module_name}
+
+# the module name `kurt build` accepts
+assert module_name("blog") == "blog"
+assert module_name("my-app") == "my_app"
+assert module_name("MyApp") == "my_app"
+assert module_name("my_app") == "my_app"
+assert module_name("kurt-70") == "kurt70"
+assert module_name("my-app-2") == "my_app2"
+assert module_name("app-2-x") == "app2_x"
+assert module_name("my--app") == "my_app"
+assert module_name("-my-app-") == "my_app"
+assert module_name("2fast") == "2fast"   # still refused by `kurt new`: it must start with a letter
+
+puts "new: all assertions passed"

@@ -14,6 +14,25 @@ import cmd/kurt/generators/application::*
 import cmd/kurt/generators/stylesheet::{tailwind_css, stylesheet}
 import cmd/kurt/tailwind::{CSS_INPUT, CSS_OUTPUT, build_css}
 
+# Returns the module name for an application folder. iyi reads every
+# underscore-separated group of a module name as starting with a letter, so
+# words are joined by single underscores and none is put before a digit:
+# "my-app", "MyApp" and "my_app" are my_app; "kurt-70" is kurt70.
+pub def module_name(folder : String) : String
+  out = ""
+  pending = false
+  underscore(folder).chars.each do |c|
+    if c == '-' || c == '_' || c == ' ' || c == '.'
+      pending = true
+    else
+      out += "_" if pending && !out.empty? && !c.ascii_number?
+      pending = false
+      out += c.to_s
+    end
+  end
+  out
+end
+
 # Runs `kurt new NAME [--css tailwind|none]`.
 pub def cmd_new(args : Array(String)) : Nil
   # `--css none` (or --css=none) leaves out Tailwind and daisyUI.
@@ -37,7 +56,7 @@ pub def cmd_new(args : Array(String)) : Nil
   daisy = css == "tailwind"
   fail("usage: kurt new NAME [--css tailwind|none]") if names.empty?
   dir = names[0]
-  name = underscore(File.basename(dir)).gsub("-", "_")
+  name = module_name(File.basename(dir))
   fail(dir + " already exists") if Dir.exists?(dir)
   fail("`" + name + "` is not a usable name: letters, digits and underscores, starting with a letter") unless name.size > 0 && name[0].ascii_letter? && name.chars.all? { |c| c.ascii_alphanumeric? || c == '_' }
   framework = framework_path

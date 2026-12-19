@@ -38,6 +38,15 @@ in String
 end
 assert parse_fields(["owner:references?"]).is_a?(String)
 
+# a name iyi takes as a keyword cannot be a model or a field: the views would not build
+assert model_name_problem("macro").as(String).includes?("iyi keyword")
+assert model_name_problem("end").is_a?(String)
+assert model_name_problem("post").nil?
+assert model_name_problem("canned_reply").nil?
+assert parse_fields(["end:string"]).is_a?(String)
+assert parse_fields(["class:references"]).is_a?(String)
+assert parse_fields(["ended_at:time", "name"]).is_a?(Array(Field))
+
 # an attachment
 photo_fields = parse_fields(["title:string", "image:attachment"]).as(Array(Field))
 assert photo_fields[1].attachment?
