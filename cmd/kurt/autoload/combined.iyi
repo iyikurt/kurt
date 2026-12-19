@@ -59,7 +59,8 @@ pub def combined_module(tests : Array(Tuple(String, Source)), schema_path : Stri
     out += "  case failure = reload_fixtures(database, postgres?, parse(File.read(" + string_literal(schema_path) + ")), " + string_literal(fixtures_dir) + ")\n"
     out += "  in Nil     then nil\n  in DBError then raise \"loading test/fixtures: \" + failure.message\n  in String  then raise failure\n  end\n"
   end
-  out += "  clear_deliveries\n  clear_jobs.as(Nil)\n  sign_out\n  nil\nend\n\n"
+  # An application with no job has no kurt_jobs table: that is not a failure.
+  out += "  clear_deliveries\n  case emptied = clear_jobs\n  in Nil     then nil\n  in DBError then raise \"clearing the jobs: \" + emptied.message unless emptied.message.includes?(\"kurt_jobs\")\n  end\n  sign_out\n  nil\nend\n\n"
   out += "which = Program.args[0]? || \"-1\"\n"
   out += "if which == \"--list\"\n"
   tests.each { |pair| out += "  puts " + string_literal(pair[0]) + "\n" }
