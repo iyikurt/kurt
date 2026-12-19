@@ -57,11 +57,17 @@ set_locale "tr"
 
   ```yaml
   tr:
-    models: {post: Yazı}
-    models_plural: {post: Yazılar}
+    models:
+      post: Yazı
+    models_plural:
+      post: Yazılar
     attributes:
-      post: {title: Başlık}
+      post:
+        title: Başlık
   ```
+
+  A locale file is indented blocks, one key a line: `models: {post: Yazı}` is
+  read as the text `{post: Yazı}`, not as a key.
 - The scaffold writes its pages with `t("ui.new", model: model_name("Post"))`
   and the like, so an application that changes a text changes it once, in
   its locale file. A page copied out with `kurt generate authentication:views`

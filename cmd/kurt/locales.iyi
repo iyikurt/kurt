@@ -124,7 +124,7 @@ end
 # nested by key and in key order: what an application starts its own language
 # from. Each message is quoted.
 pub def locale_file(language : String) : String
-  lines = ["# Every text Kurt shows, in English. Change the text, not the keys.", "# `%{name}` is filled in by Kurt. A key you delete falls back to Kurt's English.", "# A model and its fields are named under `models`, `models_plural` and `attributes`:", "#   models: {post: Article}  models_plural: {post: Articles}  attributes: {post: {title: Headline}}", language + ":"]
+  lines = ["# Every text Kurt shows, in English. Change the text, not the keys.", "# `%{name}` is filled in by Kurt. A key you delete falls back to Kurt's English.", "# A model and its fields are named under `models`, `models_plural` and `attributes`:", "#   models:", "#     post: Article", "#   models_plural:", "#     post: Articles", "#   attributes:", "#     post:", "#       title: Headline", language + ":"]
   path = [] of String
   default_keys.sorted.each do |key|
     parts = key.split(".")
