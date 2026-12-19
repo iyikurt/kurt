@@ -21,7 +21,7 @@ import cmd/kurt/generators/authentication/mailer::{auth_mailer, auth_mail_names,
 import cmd/kurt/generators/authentication/scopes::*
 import cmd/kurt/generators/authentication/test::{AUTH_TEST_PASSWORD, auth_test}
 import cmd/kurt/generators/authentication/views::{auth_view_names, auth_view, auth_nav, auth_input, with_auth_classes}
-import cmd/kurt/generators/fields::{Field, parse_fields, Names, timestamp}
+import cmd/kurt/generators/fields::{Field, parse_fields, model_name_problem, Names, timestamp}
 import cmd/kurt/generators/job::{job_file_name, application_job, job_class, job_test, jobs_migration}
 import cmd/kurt/generators/mailer::*
 import cmd/kurt/generators/model::{model_file, add_has_many, create_table_migration, empty_migration, attachments_migration}
@@ -55,11 +55,17 @@ pub def cmd_generate(args : Array(String)) : Nil
   when "scaffold", "resource"
     fields = parse_fields(rest)
     fail(fields) if fields.is_a?(String)
-    gen_scaffold(app, Names.new(name), fields)
+    names = Names.new(name)
+    problem = model_name_problem(names.singular)
+    fail(problem) if problem
+    gen_scaffold(app, names, fields)
   when "model"
     fields = parse_fields(rest)
     fail(fields) if fields.is_a?(String)
-    gen_model(Names.new(name), fields)
+    names = Names.new(name)
+    problem = model_name_problem(names.singular)
+    fail(problem) if problem
+    gen_model(names, fields)
   when "controller"
     gen_controller(name, rest)
   when "migration"
