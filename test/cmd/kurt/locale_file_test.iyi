@@ -1,0 +1,34 @@
+module test/cmd/kurt/locale_file_test
+
+import std/text
+import std/file
+import support/locale::{default_keys, message?}
+import cmd/kurt/locales::*
+
+# every key has its English, and no message is left out of the list
+keys = default_keys
+assert keys.all? { |key| !message?(key).nil? }
+assert keys.size == keys.uniq.size
+source = File.read("support/locale.iyi")
+written = source.lines.select { |line| line.starts_with?("  when \"") && line.includes?(" then ") }.size
+assert written == keys.size
+
+# the file Kurt writes is a locale file: it reads back, every key and its English
+text = locale_file("tr")
+assert text.includes?("\ntr:\n  authentication:\n")
+case read = parse_locale(text)
+in Array(Message)
+  assert read.size == keys.size
+  assert read.all? { |m| m.locale == "tr" }
+  keys.each do |key|
+    found = read.find { |m| m.key == key }
+    assert !found.nil?
+    assert found.as(Message).text == message?(key).as(String)
+  end
+in String
+  puts read
+  assert false
+end
+assert locale_file("en").includes?("\nen:\n")
+
+puts "locale file: all assertions passed"

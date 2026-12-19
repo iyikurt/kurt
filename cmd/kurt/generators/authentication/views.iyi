@@ -20,51 +20,51 @@ pub def auth_view(name : String, key : String, daisy : Bool) : String
   when "sessions/new"
     inner = dv_key(key, daisy) +
             dv_field("<%= f.label :password %>", "<%= f.password_field :password, required: true, autocomplete: \"current-password\" %>", daisy) +
-            "<% if authentication_module?(\"remember_me\") %>\n" + dv_check("<%= f.check_box :remember_me %>", "Remember me", daisy) + "<% end %>\n" +
-            dv_submit("Sign in", daisy)
-    dv_page("Sign in", dv_form("scope_path + \"/sign_in\"", ", method: :post", inner, daisy), daisy)
+            "<% if authentication_module?(\"remember_me\") %>\n" + dv_check("<%= f.check_box :remember_me %>", vm("remember_me"), daisy) + "<% end %>\n" +
+            dv_submit("sign_in", daisy)
+    dv_page(vm("sign_in"), dv_form("scope_path + \"/sign_in\"", ", method: :post", inner, daisy), daisy)
   when "registrations/new"
     inner = dv_key(key, daisy) + dv_extra_fields(daisy) +
-            dv_field("<%= f.label :password %>", "<%= f.password_field :password, required: true, minlength: 8, maxlength: 72, autocomplete: \"new-password\" %>", daisy, "8 characters or more") +
+            dv_field("<%= f.label :password %>", "<%= f.password_field :password, required: true, minlength: 8, maxlength: 72, autocomplete: \"new-password\" %>", daisy, vm("password_hint")) +
             dv_field("<%= f.label :password_confirmation %>", "<%= f.password_field :password_confirmation, required: true, autocomplete: \"new-password\" %>", daisy) +
-            dv_submit("Sign up", daisy)
-    dv_page("Sign up", dv_form("scope_path", ", method: :post", inner, daisy), daisy)
+            dv_submit("sign_up", daisy)
+    dv_page(vm("sign_up"), dv_form("scope_path", ", method: :post", inner, daisy), daisy)
   when "registrations/edit"
     inner = dv_key(key, daisy, false) + dv_extra_fields(daisy) +
-            dv_field("<%= f.label :password %>", "<%= f.password_field :password, maxlength: 72, autocomplete: \"new-password\" %>", daisy, "Leave it blank to keep the current one") +
+            dv_field("<%= f.label :password %>", "<%= f.password_field :password, maxlength: 72, autocomplete: \"new-password\" %>", daisy, vm("leave_blank")) +
             dv_field("<%= f.label :password_confirmation %>", "<%= f.password_field :password_confirmation, autocomplete: \"new-password\" %>", daisy) +
-            dv_field("<%= f.label :current_password %>", "<%= f.password_field :current_password, required: true, autocomplete: \"current-password\" %>", daisy, "Needed to confirm the changes") +
-            dv_submit("Update", daisy)
-    cancel = daisy ? "  <div class=\"mt-6\">\n    <%= button_to \"Cancel my account\", scope_path, method: :delete, class: \"btn btn-ghost text-error\", confirm: \"Are you sure?\" %>\n  </div>\n" : "<p><%= button_to \"Cancel my account\", scope_path, method: :delete, class: \"link danger\", confirm: \"Are you sure?\" %></p>\n"
-    head = "<% content_for \"title\" do %>Account<% end -%>\n"
+            dv_field("<%= f.label :current_password %>", "<%= f.password_field :current_password, required: true, autocomplete: \"current-password\" %>", daisy, vm("current_password_hint")) +
+            dv_submit("update", daisy)
+    cancel = daisy ? "  <div class=\"mt-6\">\n    <%= button_to " + vt("cancel_account") + ", scope_path, method: :delete, class: \"btn btn-ghost text-error\", confirm: " + vt("are_you_sure") + " %>\n  </div>\n" : "<p><%= button_to " + vt("cancel_account") + ", scope_path, method: :delete, class: \"link danger\", confirm: " + vt("are_you_sure") + " %></p>\n"
+    head = "<% content_for \"title\" do %>" + vm("account") + "<% end -%>\n"
     if daisy
-      head + "<div class=\"mx-auto max-w-sm\">\n  <h1 class=\"text-3xl font-bold mb-6\">Account</h1>\n" + dv_form("scope_path", ", method: :patch", inner, daisy) + cancel + "</div>\n"
+      head + "<div class=\"mx-auto max-w-sm\">\n  <h1 class=\"text-3xl font-bold mb-6\">" + vm("account") + "</h1>\n" + dv_form("scope_path", ", method: :patch", inner, daisy) + cancel + "</div>\n"
     else
-      head + "<h1>Account</h1>\n" + dv_form("scope_path", ", method: :patch", inner, daisy) + cancel
+      head + "<h1>" + vm("account") + "</h1>\n" + dv_form("scope_path", ", method: :patch", inner, daisy) + cancel
     end
   when "passwords/new"
-    inner = dv_key(key, daisy) + dv_submit("Send me password reset instructions", daisy)
-    dv_page("Forgot your password?", dv_form("scope_path + \"/password\"", ", method: :post", inner, daisy), daisy)
+    inner = dv_key(key, daisy) + dv_submit("send_reset", daisy)
+    dv_page(vm("forgot"), dv_form("scope_path + \"/password\"", ", method: :post", inner, daisy), daisy)
   when "passwords/edit"
     inner = "    <%= f.hidden_field :reset_password_token, value: @reset_password_token %>\n" +
-            dv_field("<%= f.label :password, \"New password\" %>", "<%= f.password_field :password, required: true, autofocus: true, minlength: 8, maxlength: 72, autocomplete: \"new-password\" %>", daisy) +
-            dv_field("<%= f.label :password_confirmation, \"Confirm new password\" %>", "<%= f.password_field :password_confirmation, required: true, autocomplete: \"new-password\" %>", daisy) +
-            dv_submit("Change my password", daisy)
-    dv_page("Change your password", dv_form("scope_path + \"/password\"", ", method: :patch", inner, daisy), daisy)
+            dv_field("<%= f.label :password, " + vt("new_password") + " %>", "<%= f.password_field :password, required: true, autofocus: true, minlength: 8, maxlength: 72, autocomplete: \"new-password\" %>", daisy) +
+            dv_field("<%= f.label :password_confirmation, " + vt("confirm_new_password") + " %>", "<%= f.password_field :password_confirmation, required: true, autocomplete: \"new-password\" %>", daisy) +
+            dv_submit("change_my_password", daisy)
+    dv_page(vm("change_password_title"), dv_form("scope_path + \"/password\"", ", method: :patch", inner, daisy), daisy)
   when "confirmations/new"
-    inner = dv_key(key, daisy) + dv_submit("Resend confirmation instructions", daisy)
-    dv_page("Resend confirmation instructions", dv_form("scope_path + \"/confirmation\"", ", method: :post", inner, daisy), daisy)
+    inner = dv_key(key, daisy) + dv_submit("resend_confirmation", daisy)
+    dv_page(vm("resend_confirmation"), dv_form("scope_path + \"/confirmation\"", ", method: :post", inner, daisy), daisy)
   when "unlocks/new"
-    inner = dv_key(key, daisy) + dv_submit("Resend unlock instructions", daisy)
-    dv_page("Resend unlock instructions", dv_form("scope_path + \"/unlock\"", ", method: :post", inner, daisy), daisy)
+    inner = dv_key(key, daisy) + dv_submit("resend_unlock", daisy)
+    dv_page(vm("resend_unlock"), dv_form("scope_path + \"/unlock\"", ", method: :post", inner, daisy), daisy)
   when "shared/_links"
     open, close, link = daisy ? {"<div class=\"mt-4 flex flex-col gap-1 text-sm\">\n", "</div>\n", ", class: \"link link-primary\""} : {"<p class=\"links\">\n", "</p>\n", ""}
     open +
-      "<% unless current_page?(scope_path + \"/sign_in\") %><%= link_to \"Sign in\", scope_path + \"/sign_in\"" + link + " %><% end %>\n" +
-      "<% if authentication_module?(\"registration\") && !current_page?(scope_path + \"/sign_up\") %><%= link_to \"Sign up\", scope_path + \"/sign_up\"" + link + " %><% end %>\n" +
-      "<% if authentication_module?(\"recovery\") && !current_page?(scope_path + \"/password/new\") %><%= link_to \"Forgot your password?\", scope_path + \"/password/new\"" + link + " %><% end %>\n" +
-      "<% if authentication_module?(\"confirmation\") && !current_page?(scope_path + \"/confirmation/new\") %><%= link_to \"Didn't receive confirmation instructions?\", scope_path + \"/confirmation/new\"" + link + " %><% end %>\n" +
-      "<% if authentication_module?(\"lock\") && !current_page?(scope_path + \"/unlock/new\") %><%= link_to \"Didn't receive unlock instructions?\", scope_path + \"/unlock/new\"" + link + " %><% end %>\n" +
+      "<% unless current_page?(scope_path + \"/sign_in\") %><%= link_to " + vt("sign_in") + ", scope_path + \"/sign_in\"" + link + " %><% end %>\n" +
+      "<% if authentication_module?(\"registration\") && !current_page?(scope_path + \"/sign_up\") %><%= link_to " + vt("sign_up") + ", scope_path + \"/sign_up\"" + link + " %><% end %>\n" +
+      "<% if authentication_module?(\"recovery\") && !current_page?(scope_path + \"/password/new\") %><%= link_to " + vt("forgot") + ", scope_path + \"/password/new\"" + link + " %><% end %>\n" +
+      "<% if authentication_module?(\"confirmation\") && !current_page?(scope_path + \"/confirmation/new\") %><%= link_to " + vt("no_confirmation") + ", scope_path + \"/confirmation/new\"" + link + " %><% end %>\n" +
+      "<% if authentication_module?(\"lock\") && !current_page?(scope_path + \"/unlock/new\") %><%= link_to " + vt("no_unlock") + ", scope_path + \"/unlock/new\"" + link + " %><% end %>\n" +
       close
   else # shared/_error_messages
     if daisy
@@ -80,11 +80,11 @@ end
 pub def auth_nav(scope : AuthScope, daisy : Bool) : String
   s = scope.singular
   if daisy
-    "<% if " + s + "_signed_in? %><li><a href=\"" + scope.path + "/edit\">Account</a></li><li><%= button_to \"Sign out\", \"" + scope.path + "/sign_out\", method: :delete %></li><% else %><li><a href=\"" + scope.path + "/sign_in\">Sign in</a></li>" +
-      (scope.has?("registration") ? "<li><a href=\"" + scope.path + "/sign_up\">Sign up</a></li>" : "") + "<% end %>"
+    "<% if " + s + "_signed_in? %><li><a href=\"" + scope.path + "/edit\">" + vm("account") + "</a></li><li><%= button_to " + vt("sign_out") + ", \"" + scope.path + "/sign_out\", method: :delete %></li><% else %><li><a href=\"" + scope.path + "/sign_in\">" + vm("sign_in") + "</a></li>" +
+      (scope.has?("registration") ? "<li><a href=\"" + scope.path + "/sign_up\">" + vm("sign_up") + "</a></li>" : "") + "<% end %>"
   else
-    "<% if " + s + "_signed_in? %><a href=\"" + scope.path + "/edit\">Account</a><%= button_to \"Sign out\", \"" + scope.path + "/sign_out\", method: :delete, class: \"link\" %><% else %><a href=\"" + scope.path + "/sign_in\">Sign in</a>" +
-      (scope.has?("registration") ? "<a href=\"" + scope.path + "/sign_up\">Sign up</a>" : "") + "<% end %>"
+    "<% if " + s + "_signed_in? %><a href=\"" + scope.path + "/edit\">" + vm("account") + "</a><%= button_to " + vt("sign_out") + ", \"" + scope.path + "/sign_out\", method: :delete, class: \"link\" %><% else %><a href=\"" + scope.path + "/sign_in\">" + vm("sign_in") + "</a>" +
+      (scope.has?("registration") ? "<a href=\"" + scope.path + "/sign_up\">" + vm("sign_up") + "</a>" : "") + "<% end %>"
   end
 end
 
@@ -111,6 +111,16 @@ pub def with_auth_classes(css : String) : String?
   anchor = "@source \"../../views/**/*.eiy\";"
   return nil unless css.includes?(anchor)
   css.sub(anchor, anchor + "\n" + AUTH_CLASSES_SOURCE)
+end
+
+# The text of the pages goes through `t("authentication.views.<key>")`: as an
+# expression (an argument), and as markup.
+def vt(key : String) : String
+  "t(\"authentication.views." + key + "\")"
+end
+
+def vm(key : String) : String
+  "<%= " + vt(key) + " %>"
 end
 
 def dv_page(title : String, body : String, daisy : Bool) : String
@@ -142,8 +152,8 @@ def dv_check(input : String, text : String, daisy : Bool) : String
   daisy ? "    <fieldset class=\"fieldset\">\n      <label class=\"label\">" + input + " " + text + "</label>\n    </fieldset>\n" : "  <div class=\"field\">\n    <label class=\"check\">" + input + " " + text + "</label>\n  </div>\n"
 end
 
-def dv_submit(text : String, daisy : Bool) : String
-  daisy ? "    <%= f.submit \"" + text + "\", class: \"btn btn-primary mt-4\" %>\n" : "  <div class=\"actions\"><%= f.submit \"" + text + "\", class: \"button\" %></div>\n"
+def dv_submit(key : String, daisy : Bool) : String
+  daisy ? "    <%= f.submit " + vt(key) + ", class: \"btn btn-primary mt-4\" %>\n" : "  <div class=\"actions\"><%= f.submit " + vt(key) + ", class: \"button\" %></div>\n"
 end
 
 def dv_key(key : String, daisy : Bool, autofocus : Bool = true) : String

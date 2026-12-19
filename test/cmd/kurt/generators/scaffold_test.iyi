@@ -12,7 +12,7 @@ assert scaffold_controller(post, user_ref).starts_with?("class PostsController <
 controller = scaffold_controller(post, user_ref)
 assert controller.includes?("render \"posts/index\"")
 assert controller.includes?("  before_action :set_post, only: [:show, :edit, :update, :destroy]\n")
-assert controller.includes?("    @post = Post.new(post_params)\n    if @post.save!\n      redirect_to path_to(@post), notice: \"Post was created.\"\n    else\n      render \"posts/new\", status: 422\n    end\n")
+assert controller.includes?("    @post = Post.new(post_params)\n    if @post.save!\n      redirect_to path_to(@post), notice: t(\"ui.created\", model: model_name(\"Post\"))\n    else\n      render \"posts/new\", status: 422\n    end\n")
 assert controller.includes?("    if @post.update(post_params)!\n")
 assert controller.includes?("  private def set_post\n    @post = Post.find(params[:id])!\n  end\n")
 assert controller.split("Post.find").size == 2       # only in the filter
@@ -35,7 +35,7 @@ assert !form_view(post, user_ref).includes?("csrf_field")          # form_with w
 # a reference to a model with a label is a select, and shown by its label
 labels = {"User" => "name"}
 form = form_view(post, user_ref, labels)
-assert form.includes?("<%= f.select :user_id, @users.map { |option| {option.name, option.id} }, prompt: \"Select a user\" %>")
+assert form.includes?("<%= f.select :user_id, @users.map { |option| {option.name, option.id} }, prompt: t(\"ui.select_prompt\", field: attribute_name(\"Post\", \"user_id\").downcase) %>")
 with_list = scaffold_controller(post, user_ref, labels)
 assert with_list.includes?("  before_action :set_users, only: [:new, :create, :edit, :update]\n")
 assert with_list.includes?("  private def set_users\n    @users = User.order(:name).all!\n  end\n")
@@ -44,10 +44,10 @@ assert controller.includes?("@posts = Post.order_desc(:id).paginate(")          
 assert !form_view(post, user_ref).includes?("f.select")     # no label: a number field
 assert form_view(post, user_ref).includes?("<%= f.number_field :user_id %>")
 bool_form = form_view(post, [Field.new("published", "bool"), Field.new("body", "text"), Field.new("at", "time")])
-assert bool_form.includes?("<label class=\"check\"><%= f.check_box :published %> Published</label>")
+assert bool_form.includes?("<label class=\"check\"><%= f.check_box :published %> <%= attribute_name(\"Post\", \"published\") %></label>")
 assert bool_form.includes?("<%= f.text_area :body, rows: 8 %>")
 assert bool_form.includes?("<%= f.datetime_field :at %>")
-assert show_view(post, user_ref, labels).includes?("<dt>User</dt>\n  <dd><% if (user = @post.user?).is_a?(User) %><%= user.name %><% end %></dd>")
+assert show_view(post, user_ref, labels).includes?("<dt><%= attribute_name(\"Post\", \"user_id\") %></dt>\n  <dd><% if (user = @post.user?).is_a?(User) %><%= user.name %><% end %></dd>")
 assert index_view(post, user_ref, labels).includes?("<% if (user = post.user?).is_a?(User) %><%= user.name %><% end %>")
 
 # with daisyUI
@@ -58,17 +58,17 @@ assert daisy_form.includes?("alert alert-error")
 assert daisy_form.includes?("<%= f.submit %>")
 assert index_view(post, user_ref, labels, true).includes?("<table class=\"table\">")
 # the list links to the previous and next page, and says which page it is
-assert index_view(post, user_ref, labels).includes?("<% if @current_page < @last_page %><a href=\"?page=<%= @current_page + 1 %>\">Next</a><% end %>")
+assert index_view(post, user_ref, labels).includes?("<% if @current_page < @last_page %><a href=\"?page=<%= @current_page + 1 %>\"><%= t(\"ui.next\") %></a><% end %>")
 assert index_view(post, user_ref, labels, true).includes?("join-item btn")
 assert show_view(post, user_ref, labels, true).includes?("card-actions")
-assert new_view(post, true).includes?("<h1 class=\"text-3xl font-bold mb-6\">New post</h1>")
-assert edit_view(post, true).includes?("<%= link_to \"Show\", path_to(@post), class: \"link\" %>")
+assert new_view(post, true).includes?("<h1 class=\"text-3xl font-bold mb-6\"><%= t(\"ui.new\", model: model_name(\"Post\").downcase) %></h1>")
+assert edit_view(post, true).includes?("<%= link_to t(\"ui.show\"), path_to(@post), class: \"link\" %>")
 # deletes are button_to forms, links link_to
 plain_index = index_view(post, user_ref, labels)
-assert plain_index.includes?("<%= button_to \"Delete\", path_to(post), method: :delete, class: \"link danger\", confirm: \"Delete this post?\" %>")
-assert plain_index.includes?("<%= link_to \"New post\", \"/posts/new\", class: \"button\" %>")
+assert plain_index.includes?("<%= button_to t(\"ui.delete\"), path_to(post), method: :delete, class: \"link danger\", confirm: t(\"ui.confirm_delete\", model: model_name(\"Post\").downcase) %>")
+assert plain_index.includes?("<%= link_to t(\"ui.new\", model: model_name(\"Post\").downcase), \"/posts/new\", class: \"button\" %>")
 assert !plain_index.includes?("_method")
-assert show_view(post, user_ref, labels).includes?("<%= button_to \"Delete this post\"")
+assert show_view(post, user_ref, labels).includes?("<%= button_to t(\"ui.delete_this\", model: model_name(\"Post\").downcase)")
 assert !form_view(post, user_ref, labels).includes?("btn")          # --css none: plain classes
 
 # an attachment field: a file field, and the upload given to the record

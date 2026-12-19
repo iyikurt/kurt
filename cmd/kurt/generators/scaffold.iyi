@@ -64,7 +64,7 @@ pub def scaffold_controller(names : Names, fields : Array(Field), labels : Hash(
     def create
       @#{names.singular} = #{names.model}.new(#{names.singular}_params)
   #{uploads}    if @#{names.singular}.save!
-        redirect_to path_to(@#{names.singular}), notice: "#{names.human} was created."
+        redirect_to path_to(@#{names.singular}), notice: t("ui.created", model: model_name("#{names.model}"))
       else
         render "#{view}new", status: 422
       end
@@ -78,7 +78,7 @@ pub def scaffold_controller(names : Names, fields : Array(Field), labels : Hash(
     # PATCH /#{names.plural}/:id
     def update
   #{uploads}    if @#{names.singular}.update(#{names.singular}_params)!
-        redirect_to path_to(@#{names.singular}), notice: "#{names.human} was updated."
+        redirect_to path_to(@#{names.singular}), notice: t("ui.updated", model: model_name("#{names.model}"))
       else
         render "#{view}edit", status: 422
       end
@@ -87,7 +87,7 @@ pub def scaffold_controller(names : Names, fields : Array(Field), labels : Hash(
     # DELETE /#{names.plural}/:id
     def destroy
       @#{names.singular}.destroy!
-      redirect_to "/#{names.plural}", notice: "#{names.human} was deleted."
+      redirect_to "/#{names.plural}", notice: t("ui.deleted", model: model_name("#{names.model}"))
     end
 
     # The record the action works on; a missing one is a 404 before the
@@ -104,6 +104,29 @@ pub def scaffold_controller(names : Names, fields : Array(Field), labels : Hash(
   IYI
 end
 
+# The expressions a scaffold's views say their text with, through `t`: the
+# model's name on the page in lower case ("post") and several of them
+# ("posts"), and a column's name.
+def t_model(key : String, names : Names, lower : Bool = true) : String
+  "t(\"ui." + key + "\", model: model_name(\"" + names.model + "\")" + (lower ? ".downcase" : "") + ")"
+end
+
+def t_models(key : String, names : Names) : String
+  "t(\"ui." + key + "\", models: model_name_plural(\"" + names.model + "\").downcase)"
+end
+
+def attr_name(names : Names, field : Field) : String
+  "attribute_name(\"" + names.model + "\", \"" + field.column + "\")"
+end
+
+def pager_html(daisy : Bool) : String
+  if daisy
+    "<% if @last_page > 1 %>\n<div class=\"join mt-6 flex justify-center\">\n  <% if @current_page > 1 %><a class=\"join-item btn\" href=\"?page=<%= @current_page - 1 %>\"><%= t(\"ui.previous\") %></a><% end %>\n  <span class=\"join-item btn btn-disabled\"><%= t(\"ui.page\", page: @current_page, pages: @last_page) %></span>\n  <% if @current_page < @last_page %><a class=\"join-item btn\" href=\"?page=<%= @current_page + 1 %>\"><%= t(\"ui.next\") %></a><% end %>\n</div>\n<% end %>\n"
+  else
+    "<% if @last_page > 1 %>\n<nav class=\"pager\">\n  <% if @current_page > 1 %><a href=\"?page=<%= @current_page - 1 %>\"><%= t(\"ui.previous\") %></a><% end %>\n  <span><%= t(\"ui.page\", page: @current_page, pages: @last_page) %></span>\n  <% if @current_page < @last_page %><a href=\"?page=<%= @current_page + 1 %>\"><%= t(\"ui.next\") %></a><% end %>\n</nav>\n<% end %>\n"
+  end
+end
+
 # Returns _form.eiy: `form_with model: @post`, one field per column. The builder
 # names the fields (`post[title]`), fills them from the record, marks the
 # ones that did not validate, and posts to /posts or, once saved, patches
@@ -115,7 +138,7 @@ pub def form_view(names : Names, fields : Array(Field), labels : Hash(String, St
   html += "<% form_with model: @" + names.singular + multipart + ", class: \"form\" do |f| %>\n"
   fields.each do |field|
     if field.kind == "bool" && reference_label(field, labels).nil?
-      html += "  <div class=\"field\">\n    <label class=\"check\">" + field_input(names, field, labels) + " " + field.label + "</label>\n  </div>\n"
+      html += "  <div class=\"field\">\n    <label class=\"check\">" + field_input(names, field, labels) + " <%= " + attr_name(names, field) + " %></label>\n  </div>\n"
     else
       html += "  <div class=\"field\">\n    <%= f.label :" + field.column + " %>\n    " + field_input(names, field, labels) + "\n  </div>\n"
     end
@@ -129,11 +152,12 @@ pub def index_view(names : Names, fields : Array(Field), labels : Hash(String, S
   return daisy_index_view(names, fields, labels) if daisy
   shown = fields.reject { |f| f.kind == "text" || f.attachment? }
   shown = fields.reject(&.attachment?) if shown.empty?
-  out = "<% content_for \"title\" do %>" + humanize(names.plural) + "<% end -%>\n"
-  out += "<div class=\"page-header\">\n  <h1>" + humanize(names.plural) + "</h1>\n  <%= link_to \"New " + names.human.downcase + "\", \"/" + names.plural + "/new\", class: \"button\" %>\n</div>\n\n"
-  out += "<% if @" + names.plural + ".empty? %>\n<p class=\"empty\">No " + humanize(names.plural).downcase + " yet.</p>\n<% else %>\n"
+  plural_name = "<%= model_name_plural(\"" + names.model + "\") %>"
+  out = "<% content_for \"title\" do %>" + plural_name + "<% end -%>\n"
+  out += "<div class=\"page-header\">\n  <h1>" + plural_name + "</h1>\n  <%= link_to " + t_model("new", names) + ", \"/" + names.plural + "/new\", class: \"button\" %>\n</div>\n\n"
+  out += "<% if @" + names.plural + ".empty? %>\n<p class=\"empty\"><%= " + t_models("none_yet", names) + " %></p>\n<% else %>\n"
   out += "<table class=\"table\">\n  <thead>\n    <tr>\n"
-  shown.each { |f| out += "      <th>" + (reference_label(f, labels) ? humanize(f.name) : f.label) + "</th>\n" }
+  shown.each { |f| out += "      <th><%= " + attr_name(names, f) + " %></th>\n" }
   out += "      <th></th>\n    </tr>\n  </thead>\n  <tbody>\n"
   out += "  <% @" + names.plural + ".each do |" + names.singular + "| %>\n    <tr>\n"
   shown.each_with_index do |f, i|
@@ -141,38 +165,41 @@ pub def index_view(names : Names, fields : Array(Field), labels : Hash(String, S
     cell = "<a href=\"<%= path_to(" + names.singular + ") %>\">" + cell + "</a>" if i == 0
     out += "      <td>" + cell + "</td>\n"
   end
-  out += "      <td class=\"row-actions\">\n        <%= link_to \"Edit\", path_to(" + names.singular + ") + \"/edit\" %>\n"
-  out += "        <%= button_to \"Delete\", path_to(" + names.singular + "), method: :delete, class: \"link danger\", confirm: \"Delete this " + names.human.downcase + "?\" %>\n"
+  out += "      <td class=\"row-actions\">\n        <%= link_to t(\"ui.edit\"), path_to(" + names.singular + ") + \"/edit\" %>\n"
+  out += "        <%= button_to t(\"ui.delete\"), path_to(" + names.singular + "), method: :delete, class: \"link danger\", confirm: " + t_model("confirm_delete", names) + " %>\n"
   out += "      </td>\n"
   out += "    </tr>\n  <% end %>\n  </tbody>\n</table>\n"
-  out += "<% if @last_page > 1 %>\n<nav class=\"pager\">\n  <% if @current_page > 1 %><a href=\"?page=<%= @current_page - 1 %>\">Previous</a><% end %>\n  <span>Page <%= @current_page %> of <%= @last_page %></span>\n  <% if @current_page < @last_page %><a href=\"?page=<%= @current_page + 1 %>\">Next</a><% end %>\n</nav>\n<% end %>\n<% end %>\n"
+  out += pager_html(false) + "<% end %>\n"
   out
 end
 
 # Returns show.eiy: one record's fields.
 pub def show_view(names : Names, fields : Array(Field), labels : Hash(String, String) = {} of String => String, daisy : Bool = false) : String
   return daisy_show_view(names, fields, labels) if daisy
-  out = "<% content_for \"title\" do %>" + names.human + " <%= @" + names.singular + ".id %><% end -%>\n"
-  out += "<div class=\"page-header\">\n  <h1>" + names.human + " <%= @" + names.singular + ".id %></h1>\n</div>\n\n<dl class=\"details\">\n"
+  record_title = "<%= t(\"ui.record\", model: model_name(\"" + names.model + "\"), id: @" + names.singular + ".id) %>"
+  out = "<% content_for \"title\" do %>" + record_title + "<% end -%>\n"
+  out += "<div class=\"page-header\">\n  <h1>" + record_title + "</h1>\n</div>\n\n<dl class=\"details\">\n"
   fields.each do |f|
     shown = reference_cell("@" + names.singular, f, labels) || attachment_cell("@" + names.singular, f, false)
     shown ||= f.kind == "text" ? "<div class=\"prose\"><%= @" + names.singular + "." + f.column + " %></div>" : "<%= @" + names.singular + "." + f.column + " %>"
-    out += "  <dt>" + (reference_label(f, labels) ? humanize(f.name) : f.label) + "</dt>\n  <dd>" + shown + "</dd>\n"
+    out += "  <dt><%= " + attr_name(names, f) + " %></dt>\n  <dd>" + shown + "</dd>\n"
   end
-  out += "</dl>\n\n<div class=\"actions\">\n  <%= link_to \"Edit\", path_to(@" + names.singular + ") + \"/edit\", class: \"button\" %>\n  <%= link_to \"Back to " + humanize(names.plural).downcase + "\", \"/" + names.plural + "\" %>\n  <%= button_to \"Delete this " + names.human.downcase + "\", path_to(@" + names.singular + "), method: :delete, class: \"link danger\", confirm: \"Delete this " + names.human.downcase + "?\" %>\n</div>\n"
+  out += "</dl>\n\n<div class=\"actions\">\n  <%= link_to t(\"ui.edit\"), path_to(@" + names.singular + ") + \"/edit\", class: \"button\" %>\n  <%= link_to " + t_models("back_to", names) + ", \"/" + names.plural + "\" %>\n  <%= button_to " + t_model("delete_this", names) + ", path_to(@" + names.singular + "), method: :delete, class: \"link danger\", confirm: " + t_model("confirm_delete", names) + " %>\n</div>\n"
   out
 end
 
 # Returns new.eiy.
 pub def new_view(names : Names, daisy : Bool = false) : String
-  return daisy_page_view(names, "New " + names.human.downcase, false) if daisy
-  "<% content_for \"title\" do %>New " + names.human.downcase + "<% end -%>\n<h1>New " + names.human.downcase + "</h1>\n\n<%= render \"_form.eiy\" %>\n\n<%= link_to \"Back to " + humanize(names.plural).downcase + "\", \"/" + names.plural + "\" %>\n"
+  return daisy_page_view(names, "new", false) if daisy
+  heading = "<%= " + t_model("new", names) + " %>"
+  "<% content_for \"title\" do %>" + heading + "<% end -%>\n<h1>" + heading + "</h1>\n\n<%= render \"_form.eiy\" %>\n\n<%= link_to " + t_models("back_to", names) + ", \"/" + names.plural + "\" %>\n"
 end
 
 # Returns edit.eiy.
 pub def edit_view(names : Names, daisy : Bool = false) : String
-  return daisy_page_view(names, "Editing " + names.human.downcase, true) if daisy
-  "<% content_for \"title\" do %>Editing " + names.human.downcase + "<% end -%>\n<h1>Editing " + names.human.downcase + "</h1>\n\n<%= render \"_form.eiy\" %>\n\n<%= link_to \"Show\", path_to(@" + names.singular + ") %> ·\n<%= link_to \"Back to " + humanize(names.plural).downcase + "\", \"/" + names.plural + "\" %>\n"
+  return daisy_page_view(names, "editing", true) if daisy
+  heading = "<%= " + t_model("editing", names) + " %>"
+  "<% content_for \"title\" do %>" + heading + "<% end -%>\n<h1>" + heading + "</h1>\n\n<%= render \"_form.eiy\" %>\n\n<%= link_to t(\"ui.show\"), path_to(@" + names.singular + ") %> ·\n<%= link_to " + t_models("back_to", names) + ", \"/" + names.plural + "\" %>\n"
 end
 
 # An attachment on the show page: the image, or a link to the file; nothing
@@ -206,7 +233,7 @@ end
 def field_input(names : Names, field : Field, labels : Hash(String, String)) : String
   if shown_by = reference_label(field, labels)
     target = camelize(field.name)
-    return "<%= f.select :" + field.column + ", @" + pluralize(underscore(target)) + ".map { |option| {option." + shown_by + ", option.id} }, prompt: \"Select a " + humanize(field.name).downcase + "\" %>"
+    return "<%= f.select :" + field.column + ", @" + pluralize(underscore(target)) + ".map { |option| {option." + shown_by + ", option.id} }, prompt: t(\"ui.select_prompt\", field: " + attr_name(names, field) + ".downcase) %>"
   end
   case field.kind
   when "attachment"        then "<%= f.file_field :" + field.name + " %>"
@@ -238,7 +265,7 @@ def daisy_form_view(names : Names, fields : Array(Field), labels : Hash(String, 
   html += "  <div class=\"card-body\">\n"
   fields.each do |field|
     if field.kind == "bool" && reference_label(field, labels).nil?
-      html += "    <fieldset class=\"fieldset\">\n      <label class=\"label\">" + field_input(names, field, labels) + " " + field.label + "</label>\n    </fieldset>\n"
+      html += "    <fieldset class=\"fieldset\">\n      <label class=\"label\">" + field_input(names, field, labels) + " <%= " + attr_name(names, field) + " %></label>\n    </fieldset>\n"
     else
       html += "    <fieldset class=\"fieldset\">\n      <%= f.label :" + field.column + " %>\n      " + field_input(names, field, labels) + "\n    </fieldset>\n"
     end
@@ -250,12 +277,12 @@ end
 def daisy_index_view(names : Names, fields : Array(Field), labels : Hash(String, String)) : String
   shown = fields.reject { |f| f.kind == "text" || f.attachment? }
   shown = fields.reject(&.attachment?) if shown.empty?
-  title = humanize(names.plural)
+  title = "<%= model_name_plural(\"" + names.model + "\") %>"
   out = "<% content_for \"title\" do %>" + title + "<% end -%>\n"
-  out += "<div class=\"flex items-center justify-between gap-4 mb-6\">\n  <h1 class=\"text-3xl font-bold\">" + title + "</h1>\n  <%= link_to \"New " + names.human.downcase + "\", \"/" + names.plural + "/new\", class: \"btn btn-primary\" %>\n</div>\n\n"
-  out += "<% if @" + names.plural + ".empty? %>\n<div class=\"card bg-base-100 shadow-sm\">\n  <div class=\"card-body items-center text-base-content/60\">No " + title.downcase + " yet.</div>\n</div>\n<% else %>\n"
+  out += "<div class=\"flex items-center justify-between gap-4 mb-6\">\n  <h1 class=\"text-3xl font-bold\">" + title + "</h1>\n  <%= link_to " + t_model("new", names) + ", \"/" + names.plural + "/new\", class: \"btn btn-primary\" %>\n</div>\n\n"
+  out += "<% if @" + names.plural + ".empty? %>\n<div class=\"card bg-base-100 shadow-sm\">\n  <div class=\"card-body items-center text-base-content/60\"><%= " + t_models("none_yet", names) + " %></div>\n</div>\n<% else %>\n"
   out += "<div class=\"overflow-x-auto rounded-box bg-base-100 shadow-sm\">\n<table class=\"table\">\n  <thead>\n    <tr>\n"
-  shown.each { |f| out += "      <th>" + (reference_label(f, labels) ? humanize(f.name) : f.label) + "</th>\n" }
+  shown.each { |f| out += "      <th><%= " + attr_name(names, f) + " %></th>\n" }
   out += "      <th></th>\n    </tr>\n  </thead>\n  <tbody>\n"
   out += "  <% @" + names.plural + ".each do |" + names.singular + "| %>\n    <tr class=\"hover:bg-base-200\">\n"
   shown.each_with_index do |f, i|
@@ -263,33 +290,35 @@ def daisy_index_view(names : Names, fields : Array(Field), labels : Hash(String,
     cell = "<a class=\"link link-hover font-medium\" href=\"<%= path_to(" + names.singular + ") %>\">" + cell + "</a>" if i == 0
     out += "      <td>" + cell + "</td>\n"
   end
-  out += "      <td class=\"text-right whitespace-nowrap\">\n        <%= link_to \"Edit\", path_to(" + names.singular + ") + \"/edit\", class: \"btn btn-ghost btn-xs\" %>\n"
-  out += "        <%= button_to \"Delete\", path_to(" + names.singular + "), method: :delete, class: \"btn btn-ghost btn-xs text-error\", confirm: \"Delete this " + names.human.downcase + "?\" %>\n"
+  out += "      <td class=\"text-right whitespace-nowrap\">\n        <%= link_to t(\"ui.edit\"), path_to(" + names.singular + ") + \"/edit\", class: \"btn btn-ghost btn-xs\" %>\n"
+  out += "        <%= button_to t(\"ui.delete\"), path_to(" + names.singular + "), method: :delete, class: \"btn btn-ghost btn-xs text-error\", confirm: " + t_model("confirm_delete", names) + " %>\n"
   out += "      </td>\n"
   out += "    </tr>\n  <% end %>\n  </tbody>\n</table>\n</div>\n"
-  out += "<% if @last_page > 1 %>\n<div class=\"join mt-6 flex justify-center\">\n  <% if @current_page > 1 %><a class=\"join-item btn\" href=\"?page=<%= @current_page - 1 %>\">Previous</a><% end %>\n  <span class=\"join-item btn btn-disabled\">Page <%= @current_page %> of <%= @last_page %></span>\n  <% if @current_page < @last_page %><a class=\"join-item btn\" href=\"?page=<%= @current_page + 1 %>\">Next</a><% end %>\n</div>\n<% end %>\n<% end %>\n"
+  out += pager_html(true) + "<% end %>\n"
   out
 end
 
 def daisy_show_view(names : Names, fields : Array(Field), labels : Hash(String, String)) : String
   record = "@" + names.singular
-  out = "<% content_for \"title\" do %>" + names.human + " <%= " + record + ".id %><% end -%>\n"
-  out += "<h1 class=\"text-3xl font-bold mb-6\">" + names.human + " <%= " + record + ".id %></h1>\n\n"
+  record_title = "<%= t(\"ui.record\", model: model_name(\"" + names.model + "\"), id: " + record + ".id) %>"
+  out = "<% content_for \"title\" do %>" + record_title + "<% end -%>\n"
+  out += "<h1 class=\"text-3xl font-bold mb-6\">" + record_title + "</h1>\n\n"
   out += "<div class=\"card bg-base-100 shadow-sm\">\n  <div class=\"card-body\">\n    <dl class=\"grid gap-4\">\n"
   fields.each do |f|
     shown = reference_cell(record, f, labels) || attachment_cell(record, f, true)
     shown ||= f.kind == "text" ? "<div class=\"whitespace-pre-wrap\"><%= " + record + "." + f.column + " %></div>" : "<%= " + record + "." + f.column + " %>"
-    out += "      <div>\n        <dt class=\"text-sm font-semibold text-base-content/60\">" + (reference_label(f, labels) ? humanize(f.name) : f.label) + "</dt>\n        <dd>" + shown + "</dd>\n      </div>\n"
+    out += "      <div>\n        <dt class=\"text-sm font-semibold text-base-content/60\"><%= " + attr_name(names, f) + " %></dt>\n        <dd>" + shown + "</dd>\n      </div>\n"
   end
-  out += "    </dl>\n    <div class=\"card-actions justify-end mt-4\">\n      <%= button_to \"Delete\", path_to(" + record + "), method: :delete, class: \"btn btn-ghost text-error\", confirm: \"Delete this " + names.human.downcase + "?\" %>\n      <%= link_to \"Back to " + humanize(names.plural).downcase + "\", \"/" + names.plural + "\", class: \"btn btn-ghost\" %>\n      <%= link_to \"Edit\", path_to(" + record + ") + \"/edit\", class: \"btn btn-primary\" %>\n    </div>\n  </div>\n</div>\n"
+  out += "    </dl>\n    <div class=\"card-actions justify-end mt-4\">\n      <%= button_to t(\"ui.delete\"), path_to(" + record + "), method: :delete, class: \"btn btn-ghost text-error\", confirm: " + t_model("confirm_delete", names) + " %>\n      <%= link_to " + t_models("back_to", names) + ", \"/" + names.plural + "\", class: \"btn btn-ghost\" %>\n      <%= link_to t(\"ui.edit\"), path_to(" + record + ") + \"/edit\", class: \"btn btn-primary\" %>\n    </div>\n  </div>\n</div>\n"
   out
 end
 
 # new.eiy and edit.eiy: a title and the form.
-def daisy_page_view(names : Names, title : String, editing : Bool) : String
+def daisy_page_view(names : Names, key : String, editing : Bool) : String
+  title = "<%= " + t_model(key, names) + " %>"
   out = "<% content_for \"title\" do %>" + title + "<% end -%>\n<h1 class=\"text-3xl font-bold mb-6\">" + title + "</h1>\n\n<%= render \"_form.eiy\" %>\n\n<div class=\"mt-4 flex gap-4\">\n"
-  out += "  <%= link_to \"Show\", path_to(@" + names.singular + "), class: \"link\" %>\n" if editing
-  out + "  <%= link_to \"Back to " + humanize(names.plural).downcase + "\", \"/" + names.plural + "\", class: \"link\" %>\n</div>\n"
+  out += "  <%= link_to t(\"ui.show\"), path_to(@" + names.singular + "), class: \"link\" %>\n" if editing
+  out + "  <%= link_to " + t_models("back_to", names) + ", \"/" + names.plural + "\", class: \"link\" %>\n</div>\n"
 end
 
 # Returns a controller with the named actions, each rendering a view of its

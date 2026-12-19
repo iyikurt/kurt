@@ -10,6 +10,7 @@
 | `kurt generate attachments` | The migration of `kurt_attachments`, the table `has_one_attached` keeps files in |
 | `kurt generate job NAME` | A background job, its test, and the queue's migration (`kurt_jobs`) when there is none |
 | `kurt generate mailer NAME METHOD...` | A mailer, a text and an HTML view per method, the mail layouts and a test |
+| `kurt generate locale LANGUAGE` | `config/locales/<language>.yml` with every message Kurt shows, in English, to translate (`kurt new` writes `en.yml`) |
 | `kurt generate authentication [MODULE...]` | users: sign-in, sign-up, password reset, remember me; `confirmation`, `lock`, `tracking`, `timeout` on request |
 | `kurt generate authentication:views` / `authentication:controllers` | Copies Kurt's authentication pages, mails and controllers into the application, to change them |
 | `kurt db:migrate` / `db:rollback [N]` / `db:status` / `db:reset` | Manage the schema (`db:reset` also runs the seeds) |

@@ -40,17 +40,18 @@ end
 pub def auth_mail_view(name : String, key : String, html : Bool) : String
   link, intro, button, outro = case name
                                when "confirmation_instructions"
-                                 {"/confirmation?confirmation_token=", "You can confirm your account email through the link below:", "Confirm my account", ""}
+                                 {"/confirmation?confirmation_token=", "confirmation_intro", "confirmation_button", ""}
                                when "reset_password_instructions"
-                                 {"/password/edit?reset_password_token=", "Someone has requested a link to change your password. You can do this through the link below.", "Change my password",
-                                  "If you didn't request this, please ignore this email. Your password won't change until you access the link above and create a new one."}
+                                 {"/password/edit?reset_password_token=", "reset_intro", "reset_button", "reset_outro"}
                                else
-                                 {"/unlock?unlock_token=", "Your account has been locked due to an excessive number of unsuccessful sign in attempts. Click the link below to unlock your account:", "Unlock my account", ""}
+                                 {"/unlock?unlock_token=", "unlock_intro", "unlock_button", ""}
                                end
   url = "<%= app_url %><%= scope_path %>" + link + "<%= @token %>"
+  say = ->(part : String) { "<%= t(\"authentication.mail." + part + "\") %>" }
+  hello = "<%= t(\"authentication.mail.hello\", name: @resource." + key + ") %>"
   if html
-    "<p>Hello <%= @resource." + key + " %>!</p>\n\n<p>" + intro + "</p>\n\n<p><a href=\"" + url + "\">" + button + "</a></p>\n" + (outro.empty? ? "" : "\n<p>" + outro + "</p>\n")
+    "<p>" + hello + "</p>\n\n<p>" + say.call(intro) + "</p>\n\n<p><a href=\"" + url + "\">" + say.call(button) + "</a></p>\n" + (outro.empty? ? "" : "\n<p>" + say.call(outro) + "</p>\n")
   else
-    "Hello <%= @resource." + key + " %>!\n\n" + intro + "\n\n" + url + "\n" + (outro.empty? ? "" : "\n" + outro + "\n")
+    hello + "\n\n" + say.call(intro) + "\n\n" + url + "\n" + (outro.empty? ? "" : "\n" + say.call(outro) + "\n")
   end
 end

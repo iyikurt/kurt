@@ -31,7 +31,7 @@ pub def controllers_imports : Array(String)
   ["import std/text", "import std/time::{Time}", "import db/db/errors::{DBError}",
    "import web/iyi_web/templates::{raw, content_for, yield_content}",
    "import kurt/controllers/errors::*", "import kurt/controllers/controller::*", "import kurt/controllers/filters::*",
-   "import kurt/controllers/rendering::*", "import kurt/controllers/authentication::*", "import kurt/support/locale::{t, model_name}",
+   "import kurt/controllers/rendering::*", "import kurt/controllers/authentication::*", "import kurt/support/locale::{t, model_name, model_name_plural, attribute_name}",
    "import kurt/controllers/error_pages::{json_request?}", "import kurt/views/helpers::*"] + model_imports +
     ["import kurt/models/authentication::*", "import kurt/models/authentication/rate_limit::{rate_limited?}", "import kurt/storage/attachments::*", "import kurt/storage/attached::*", "import app/models::*", "import app/mailers::*", "import app/jobs::*"]
 end
