@@ -330,3 +330,32 @@ end
 - An unknown association name answers a `DBError`.
 - A scaffold's index page preloads, on its own, the references it shows by
   name.
+
+## A table of values in a model
+
+A model that needs a lookup table, such as the statuses an order may move to,
+cannot keep it in a `Hash` or `Array` constant that an action reaches:
+
+```iyi
+class Order < ApplicationRecord
+  NEXT = {"pending" => ["paid", "cancelled"], "paid" => ["shipped"]}   # does not build
+end
+```
+
+The build stops with `the block Router#get keeps, which may run on other
+threads … reaches Order::NEXT : Hash(String, Array(String)) (not Share)`
+(SPEC.md III.4.5). Requests run on several threads, and iyi does not let
+them share a collection that something could change. Put the table in a
+method, which builds it on each call:
+
+```iyi
+class Order < ApplicationRecord
+  def next_statuses : Array(String)
+    case status
+    when "pending" then ["paid", "cancelled"]
+    when "paid"    then ["shipped"]
+    else                [] of String
+    end
+  end
+end
+```
