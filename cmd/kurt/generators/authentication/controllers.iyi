@@ -7,6 +7,7 @@
 module cmd/kurt/generators/authentication/controllers
 
 import std/text
+import cmd/kurt/autoload/source::{string_literal}
 import cmd/kurt/generators/authentication/scopes::{AuthScope}
 
 # Returns one of a scope's controllers: *kind* is "sessions", "passwords"...
@@ -29,7 +30,7 @@ end
 def auth_render(view : String, paths : Hash(String, String)?, status : Int32? = nil) : String
   tail = status ? ", status: " + status.to_s : ""
   if found = paths
-    "render_file \"" + found[view] + "\", \"" + found["layout"] + "\"" + tail
+    "render_file " + string_literal(found[view]) + ", " + string_literal(found["layout"]) + tail
   else
     "render \"authentication/" + view + "\"" + tail
   end

@@ -3,6 +3,7 @@
 module cmd/kurt/generators/authentication/mailer
 
 import std/text
+import cmd/kurt/autoload/source::{string_literal}
 import cmd/kurt/generators/authentication/scopes::{AuthScope}
 
 # Returns the mailer with the mails the scope sends. *views* maps
@@ -20,7 +21,7 @@ pub def auth_mailer(scope : AuthScope, parent : String, views : Hash(String, Str
   methods.each do |m|
     next unless scope.has?(m[2])
     where = if found = views
-              ", views: \"" + found["mailer/" + m[0]] + "\"" + (found["layout"].empty? ? "" : ", layout_path: \"" + found["layout"] + "\"")
+              ", views: " + string_literal(found["mailer/" + m[0]]) + (found["layout"].empty? ? "" : ", layout_path: " + string_literal(found["layout"]))
             else
               ", views: \"../views/authentication/mailer/" + m[0] + "\""
             end

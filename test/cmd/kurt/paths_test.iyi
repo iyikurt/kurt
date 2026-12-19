@@ -1,0 +1,21 @@
+module test/cmd/kurt/paths_test
+
+import cmd/kurt/paths::{portable, absolute?}
+
+# Windows paths are written with `/`
+assert portable("C:\\Users\\alper\\haci") == "C:/Users/alper/haci"
+assert portable("/home/ada/blog") == "/home/ada/blog"
+assert portable("app\\views/home") == "app/views/home"
+
+# a root starts an absolute path
+assert absolute?("/home/ada")
+assert absolute?("\\\\server\\share")
+assert absolute?("C:/Users/alper")
+assert absolute?("c:\\Users\\alper")
+assert !absolute?("../blog")
+assert !absolute?("blog/app")
+assert !absolute?("C:blog")
+assert !absolute?("")
+assert !absolute?("é:/x")
+
+puts "paths: all assertions passed"
