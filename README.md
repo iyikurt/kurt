@@ -6,7 +6,7 @@
 
 <p>
   <img src="https://img.shields.io/badge/iyi-0.21+-BE0E29?style=for-the-badge" alt="iyi 0.21+">
-  <img src="https://img.shields.io/badge/version-0.5.0-960720?style=for-the-badge" alt="version 0.5.0">
+  <img src="https://img.shields.io/badge/version-0.6.0-960720?style=for-the-badge" alt="version 0.6.0">
   <img src="https://img.shields.io/badge/license-MIT-FDA4AF?style=for-the-badge&labelColor=2A0A12" alt="MIT license">
 </p>
 

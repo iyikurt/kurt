@@ -4,8 +4,51 @@ A change marked **Breaking** needs something from an application. To move one to
 a release, install that release's `kurt` and change the `require` line in the
 application's `iyi.mod` to its version.
 
-## Unreleased
+## 0.6.0 (2026-12-20)
 
+- **Security, Breaking:** sign-up and the account page ask only for the columns
+  that `sign_up_fields: [...]` on the model's `authentication` line names, and
+  for none when it does not. They asked for every other text column of `users`,
+  so with a `role` column a visitor could post `user[role]=admin` and sign up as
+  an administrator, and a signed-in user could promote themselves the same way.
+  `name` is no longer asked for on its own: write
+  `authentication :password, :registration, sign_up_fields: [:name]`. A name that
+  is not a text column, or that the authentication modules keep (`email`,
+  `encrypted_password`), stops the build with a message.
+- `kurt test` builds the tests as one program, once, and runs each test in a
+  process of its own, reloading the fixtures and emptying mail and jobs before it.
+  File arguments select tests; `--separate` or any flag keeps `iyi test`'s way.
+  An application with no job (no `kurt_jobs` table) no longer fails it.
+- `kurt routes` reuses the built application, as `kurt dev` does, and rebuilds
+  it only when a watched file is newer.
+- `kurt new kurt-70` writes the module `kurt70`: iyi refuses `kurt_70`, so
+  `kurt build` failed on any name with a digit after a separator.
+- `kurt generate` refuses a model or a field named like an iyi keyword (`Macro`,
+  `end`: the views and models it wrote did not build, and every test failed) and
+  a column named like an SQL keyword (`primary`, `order`), with a name to use
+  instead. A migration that fails says which file it is.
+- `deleted_at:time?` makes a nullable column (`DATETIME`, no default); so does a
+  `?` after another type. Quote it in zsh: `'deleted_at:time?'`.
+- `Model.new` takes a column's `DEFAULT`: `schema.json` records a plain default
+  (`"default"`) and the model's `property` declares it, so
+  `role TEXT NOT NULL DEFAULT 'member'` gives `User.new` the role `"member"`. A
+  default that is the zero value of its type, or an expression, is not written.
+- A scaffold's list links to the previous and next page, and says which page it
+  is; a form's select says in the controller that it loads every row; the test
+  sends one `valid_form` to change when a validation refuses `Example`.
+- A `.text.eiy` mail view prints a number (`<%= order.total // 100 %>`) as a page
+  does.
+- Translations: the scaffold's pages, the flash after a save and the
+  authentication pages and mails say their text through `t`, so a language is a
+  locale file and nothing else. Kurt's own English is one file,
+  `support/locales/en.yml`, read into the program when it is built (a release
+  binary needs nothing beside it). `kurt new` writes `config/locales/en.yml` from
+  it, and `kurt generate locale tr` writes a file of every message to translate.
+  `models`, `models_plural` and `attributes` name a model and its fields on the
+  pages. Pages already copied with `kurt generate authentication:views` or
+  `authentication:controllers` keep their own text.
+- Guides: `json(model)` is not available (name the fields to send), a `Hash`
+  constant an action reaches does not build, and a mailer method cannot use `!`.
 - `install.sh` and `install.ps1` install Kurt in one line, iyi included when it is
   missing; see the guide's Install section.
 - On Windows, the authentication pages and mails build: an application's path

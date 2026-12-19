@@ -17,7 +17,7 @@ irm https://raw.githubusercontent.com/iyikurt/kurt/main/install.ps1 | iex
 Either one checks what building needs, installs iyi with iyi's own installer
 when it is missing, clones the latest release of Kurt, builds it and puts
 `kurt` on your `PATH`. Open a new terminal, then `kurt version` prints the
-version. `KURT_VERSION=v0.5.0` installs another release.
+version. `KURT_VERSION=v0.5.0` installs an earlier release.
 
 What has to be there first:
 
@@ -34,13 +34,13 @@ To work on Kurt itself, clone it and run `make install`
 (`bin/kurt` linked into `~/.local/bin`).
 
 Kurt is an iyi package, `github.com/iyikurt/kurt`, versioned by git tags
-(`v0.5.0`):
+(`v0.6.0`):
 - `kurt new` writes its own version into the application's `iyi.mod`.
 - iyi downloads the package on the first build.
 - The application's files import it as `kurt/...`:
 
 ```
-require github.com/iyikurt/kurt v0.5.0 as kurt
+require github.com/iyikurt/kurt v0.6.0 as kurt
 ```
 
 When working on Kurt itself, `KURT_PATH=~/src/kurt kurt new app` adds a
