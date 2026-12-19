@@ -155,7 +155,17 @@ end
 # too, nested ones and namespaces with their full paths.
 pub def cmd_routes : Nil
   name = require_app
-  exec_iyi(["run", build_app(name)], {"KURT_PRINT_ROUTES" => "1"})
+  binary = ".kurt/bin/" + name + EXE
+  fail("the application does not build") unless built_since_changes?(binary) || compile(name, binary)
+  failure = Process.exec(binary, [] of String, env: {"KURT_PRINT_ROUTES" => "1"})
+  fail("could not run " + binary + ": " + failure.message)
+end
+
+# Whether *binary* exists and is newer than every file `kurt dev` watches.
+def built_since_changes?(binary : String) : Bool
+  return false unless File.exists?(binary)
+  built = File.info(binary).modification_time
+  snapshot.values.all? { |time| time <= built }
 end
 
 # Runs `kurt jobs`: the worker alone, from the application's own binary, as
