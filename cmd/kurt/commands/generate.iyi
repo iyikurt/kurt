@@ -286,8 +286,8 @@ def gen_authentication(app : String, extra : Array(String)) : Nil
   # A users scaffold has POST /users already, which signing up would be.
   routes = File.read("config/routes.iyi")
   base = routes.includes?("resources \"users\"") ? "auth" : nil
-  # What sign-up asks for besides the address: `name`; the model's
-  # `sign_up_fields: [...]` adds more.
+  # What sign-up asks for besides the address: nothing, until the model's
+  # `sign_up_fields: [...]` says.
   fields = [] of String
   if table = find(read_schema, "users")
     asked = sign_up_fields_for("", "email", table.columns.map { |c| {c.name, c.type} })
@@ -316,8 +316,8 @@ def gen_authentication(app : String, extra : Array(String)) : Nil
   puts "  kurt db:migrate"
   puts "  kurt dev        # " + scope.path + "/sign_up, " + scope.path + "/sign_in"
   puts ""
-  puts "Sign-up asks for the address, the password and `name`; more columns: `sign_up_fields: [:name, :phone]`"
-  puts "on the model's `authentication` line."
+  puts "Sign-up asks for the address and the password only. For more, name the columns:"
+  puts "`sign_up_fields: [:name, :phone]` on the model's `authentication` line."
   puts ""
   puts "A page that needs a signed-in user: `before_action :authenticate_user!` in its controller"
   puts "(or in ApplicationController, for every page). To change the pages:"

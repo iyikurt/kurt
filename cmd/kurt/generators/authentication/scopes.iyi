@@ -173,13 +173,13 @@ pub def auth_fields_of(model : String) : Array(String)?
 end
 
 # Returns what sign-up and the account page ask for besides the address and
-# the password: the columns `sign_up_fields: [...]` names, or `name` when the
-# model does not say and the table has it. *columns* are the table's {name,
-# type}. A String is the reason a named column cannot be asked for.
+# the password: only the columns `sign_up_fields: [...]` names, none when the
+# model does not say. *columns* are the table's {name, type}. A String is the
+# reason a named column cannot be asked for.
 pub def sign_up_fields_for(model : String, key : String, columns : Array(Tuple(String, String))) : Array(String) | String
   text = columns.select { |c| c[1] == "String" }.map { |c| c[0] }
   named = auth_fields_of(model)
-  return (text.includes?("name") && key != "name" && !AUTH_COLUMNS.includes?("name") ? ["name"] : [] of String) if named.nil?
+  return [] of String if named.nil?
   named.each do |field|
     return "sign_up_fields: :" + field + " is not a text column of the table" unless text.includes?(field)
     return "sign_up_fields: :" + field + " is kept by the authentication modules, not typed in a form" if field == key || AUTH_COLUMNS.includes?(field)
