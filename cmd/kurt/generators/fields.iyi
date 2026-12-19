@@ -73,6 +73,14 @@ pub def normalize_kind(kind : String) : String?
   end
 end
 
+# Words SQL takes as syntax: a column named one makes a migration that does
+# not run (`primary BOOLEAN ...`: near "BOOLEAN": syntax error).
+pub SQL_RESERVED = ["add", "all", "alter", "and", "as", "asc", "between", "by", "check", "column", "constraint", "create",
+                    "default", "delete", "desc", "distinct", "drop", "else", "exists", "foreign", "from", "group",
+                    "having", "index", "insert", "into", "is", "join", "key", "like", "limit", "not", "null", "on",
+                    "or", "order", "primary", "references", "set", "table", "then", "to", "union", "unique", "update",
+                    "values", "when", "where"]
+
 # Parses `title:string body:text user:references`. A field with no type is
 # a string; an unknown type is an error naming it.
 pub def parse_fields(args : Array(String)) : Array(Field) | String
@@ -85,6 +93,9 @@ pub def parse_fields(args : Array(String)) : Array(Field) | String
     raw = parts.size > 1 ? parts[1] : "string"
     kind = normalize_kind(raw)
     return "unknown type `" + raw + "` in " + arg + ": use string, text, int, float, bool, time, references or attachment" if kind.nil?
+    if kind != "references" && kind != "attachment" && SQL_RESERVED.includes?(name)
+      return "`" + name + "` is an SQL keyword, so a column cannot be named so (its migration would not run): try `" + (kind == "bool" ? "is_" + name : name + "_value") + "`"
+    end
     fields << Field.new(name, kind)
   end
   fields

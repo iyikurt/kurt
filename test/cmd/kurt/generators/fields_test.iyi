@@ -24,6 +24,12 @@ end
 assert parse_fields(["x:blob"]).is_a?(String)
 assert parse_fields(["id:int"]).is_a?(String)
 
+# an SQL keyword cannot be a column, whose migration would not run
+assert parse_fields(["primary:bool"]).as(String).includes?("is_primary")
+assert parse_fields(["order:int"]).as(String).includes?("order_value")
+assert parse_fields(["group:references"]).is_a?(Array(Field))   # the column is group_id
+assert parse_fields(["primary_image:bool"]).is_a?(Array(Field))
+
 # an attachment
 photo_fields = parse_fields(["title:string", "image:attachment"]).as(Array(Field))
 assert photo_fields[1].attachment?
