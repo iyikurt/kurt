@@ -1,0 +1,26 @@
+# The text of a template, read when the page renders: what a template built
+# by `kurt dev` prints between its tags (dev_views.iyi writes the calls).
+# A release build, `kurt build`, `kurt test` and `kurt export` compile the
+# text in and never call these.
+module views/dev_text
+
+import std/file
+import views/template_parts::{template_parts, digest}
+
+# The text of the template at *path*, in order, while its tags are the ones
+# the build compiled (*tags*, their digest); nil once they are not, or when
+# the file is gone or does not lex: the page then prints the text it was
+# built with.
+pub def dev_texts(path : String, tags : String) : Array(String)?
+  return nil unless File.exists?(path)
+  parts = template_parts(File.read(path))
+  return nil if parts.nil? || digest(parts.tags) != tags
+  parts.texts
+end
+
+# The *index*th stretch of text: from the file when *texts* has it, else
+# *built*, the same stretch as the build read it.
+pub def dev_text(texts : Array(String)?, index : Int32, built : String) : String
+  return built if texts.nil?
+  texts[index]? || built
+end

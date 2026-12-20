@@ -1,0 +1,90 @@
+# A template split the way `kurt dev` keeps it: its text, which the running
+# server reads from the file, and its tags, which are compiled. An edit that
+# changes only text needs no build; `kurt dev` compares the tags to know.
+#
+# The text is cut as iyi-web's templates/process cuts it (std/eiy's lexer,
+# `<%-` and `-%>` trimming), so a page reads the same either way.
+module views/template_parts
+
+import std/text
+import std/int
+import std/eiy::{Eiy}
+
+# A template's pieces: *texts*, its text between tags in order, one entry per
+# stretch of text the lexer finds (empty ones after trimming too), and
+# *tags*, every tag with its code and where text stands between them: what a
+# build depends on. Text where there was none (between two tags that
+# touched) changes the tags, since the build has no place to print it.
+pub struct TemplateParts
+  getter texts : Array(String)
+  getter tags : String
+
+  def initialize(@texts : Array(String), @tags : String)
+  end
+end
+
+# The pieces of the template *source*, or nil for a tag that is never closed.
+pub def template_parts(source : String) : TemplateParts?
+  lexer = Eiy::Lexer.new(source)
+  token = lexer.next_token?
+  return nil unless token
+  texts = [] of String
+  tags = [] of String
+  while true
+    if token.string?
+      text = token.value
+      opens_line = token.column_number == 1
+      token = lexer.next_token?
+      return nil unless token
+      texts << trim_indentation(token, text, opens_line)
+      tags << "\u0001"
+    elsif token.output? || token.control?
+      tags << (token.output? ? "<%=" : "<%")
+      tags << "-" if token.suppress_leading?
+      tags << token.value
+      tags << (token.suppress_trailing? ? "-%>" : "%>")
+      tags << "\u0000"
+      trailing = token.suppress_trailing?
+      token = lexer.next_token?
+      return nil unless token
+      trim_line(token, trailing)
+    elsif token.eof?
+      break
+    end
+  end
+  TemplateParts.new(texts, tags.join(""))
+end
+
+# `<%-`: the blanks that open the line before the tag go, when the tag is the
+# first thing on its line.
+def trim_indentation(token : Eiy::Lexer::Token, text : String, opens_line : Bool) : String
+  return text unless (token.output? || token.control?) && token.suppress_leading?
+  newline = text.rindex('\n')
+  start = newline ? newline + 1 : 0
+  return text if start == 0 && !opens_line
+  rest = text[start, text.bytesize - start]
+  return text unless rest.chars.all? { |c| c == ' ' || c == '\t' }
+  text[0, start]
+end
+
+# `-%>`: the rest of the tag's line goes, newline included.
+def trim_line(token : Eiy::Lexer::Token, trailing : Bool) : Nil
+  if trailing && token.string?
+    newline = token.value.index('\n')
+    if newline
+      token.value = token.value[newline + 1, token.value.bytesize - newline - 1]
+      token.line_number = token.line_number + 1
+    end
+    token.column_number = 1
+  end
+end
+
+# A short fingerprint of *text* (FNV-1a, 64 bits, in hex): how a dev build
+# tells whether a template's tags are still the ones it compiled.
+pub def digest(text : String) : String
+  hash = 14695981039346656037_u64
+  text.each_byte do |b|
+    hash = (hash ^ b.to_u64) &* 1099511628211_u64
+  end
+  hash.to_s(16)
+end

@@ -19,10 +19,13 @@ import cmd/kurt/builder::{BUILD, build_app, compile, exec_iyi}
 import cmd/kurt/commands/databases::{sqlite_file}
 import cmd/kurt/console::{EXE, fail, say, debug_info}
 import cmd/kurt/tailwind::{build_css}
+import views/template_parts::{template_parts}
 
 # Runs `kurt dev`: the application, built and restarted whenever a watched file
 # changes. A change that does not build leaves the last good server running.
-# Pages reload themselves when their server restarts.
+# Pages reload themselves when their server restarts. A view's text is read
+# from its file as the page renders, so a change to the text of views alone,
+# their tags as they were, restarts the server without a build.
 pub def cmd_dev(args : Array(String)) : Nil
   name = require_app
   if args.includes?("--no-reload")
@@ -32,7 +35,8 @@ pub def cmd_dev(args : Array(String)) : Nil
   fresh = ".kurt/bin/" + name + ".next" + EXE
   seen = snapshot
   build_css
-  server = compile(name, binary) ? start_server(binary, args) : nil
+  built = view_tags
+  server = compile(name, binary, dev: true) ? start_server(binary, args) : nil
   puts "kurt: watching app/, config/ and db/schema.json; Ctrl+C stops"
   group do |g|
     # However kurt dev is stopped (Ctrl+C, a kill, a closed terminal),
@@ -54,11 +58,20 @@ pub def cmd_dev(args : Array(String)) : Nil
       # Editors write in several steps; let the last one land.
       sleep(200)
       now = snapshot
-      changes(seen, now).each { |path| say("change", path) }
+      changed = changes(seen, now)
+      changed.each { |path| say("change", path) }
       seen = now
       # The views a change touched may use classes the CSS does not have yet.
       build_css
-      next unless compile(name, fresh)
+      if server && text_only?(changed, built)
+        puts "kurt: only the views' text changed; restarted without a build"
+        stop_server(server)
+        server = start_server(binary, args)
+        next
+      end
+      reading = view_tags
+      next unless compile(name, fresh, dev: true)
+      built = reading
       stop_server(server)
       File.rename(fresh, binary)
       File.rename(debug_info(fresh), debug_info(binary)) if File.exists?(debug_info(fresh))
@@ -156,7 +169,7 @@ end
 pub def cmd_routes : Nil
   name = require_app
   binary = ".kurt/bin/" + name + EXE
-  fail("the application does not build") unless built_since_changes?(binary) || compile(name, binary)
+  fail("the application does not build") unless built_since_changes?(binary) || compile(name, binary, dev: true)
   failure = Process.exec(binary, [] of String, env: {"KURT_PRINT_ROUTES" => "1"})
   fail("could not run " + binary + ": " + failure.message)
 end
@@ -197,6 +210,42 @@ def collect(path : String, found : Hash(String, Int64)) : Nil
     end
   elsif File.exists?(path)
     found[path] = File.info(path).modification_time
+  end
+end
+
+# The tags of every view a dev build reads the text of, by path: what that
+# build compiled of them (views/template_parts). A view that does not parse
+# has none, so a change to it always builds and shows iyi's error.
+def view_tags : Hash(String, String)
+  found = {} of String => Int64
+  collect("app/views", found)
+  tags = {} of String => String
+  found.each_key do |path|
+    next unless page_view?(path)
+    if parts = template_parts(File.read(path))
+      tags[path] = parts.tags
+    end
+  end
+  tags
+end
+
+# Whether *path* is a view `render` reads: app/views/posts/index.eiy,
+# _form.eiy, layouts/application.eiy. A mailer's views (welcome.text.eiy,
+# welcome.html.eiy) are compiled with their text, and build.
+pub def page_view?(path : String) : Bool
+  return false unless path.starts_with?("app/views/") && path.ends_with?(".eiy")
+  !File.basename(path).chomp(".eiy").includes?(".")
+end
+
+# Whether every change in *changed* is to the text of a view whose tags are
+# the ones in *built*: the running server shows it as it is.
+pub def text_only?(changed : Array(String), built : Hash(String, String)) : Bool
+  return false if changed.empty?
+  changed.all? do |path|
+    was = built[path]?
+    next false if was.nil? || !File.exists?(path)
+    parts = template_parts(File.read(path))
+    !parts.nil? && parts.tags == was
   end
 end
 

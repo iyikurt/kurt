@@ -1,0 +1,128 @@
+# The program `render` runs at compile time under `kurt dev` in place of
+# iyi-web's templates/process: `dev_views CALLER TEMPLATE IO_NAME`
+# prints the iyi source that renders the template to IO_NAME, as that one
+# does, except where its text comes from. While the template's tags are the
+# ones compiled here, the page reads the text from the template file as it
+# renders, so an edit to the text shows on the next page load without a
+# build. Once the tags differ (an edit `kurt dev` is building, or one that
+# does not build), the page prints the text compiled here, the page of the
+# last build, until the next build matches the file again.
+#
+# What stays the same as iyi-web's: a value is `IO_NAME.output((expr))`,
+# escaped unless it is SafeHTML; text is printed as written; the location
+# pragmas put an error in a tag at the template's own line and column; and
+# the file read is declared in IYI_RUN_INPUTS.
+#
+# Not a module: `run` finds it by its place, and it sits at the package's
+# root so that `import views/template_parts` resolves from here: the text is
+# cut by the code that cuts it when the page renders and in `kurt dev`.
+
+module kurt_dev_views
+
+import std/text
+import std/eiy::{Eiy}
+import std/env::{ENV}
+import views/template_parts::{template_parts, digest}
+
+# The iyi source for the template at *filename*, or nil for a tag that is
+# never closed; `lexer.error` then says where. *texts* is the template's
+# text (views/template_parts), *tags* the digest of its tags, and *local*
+# names the local that holds the text read when the page renders.
+def generate(lexer : Eiy::Lexer, filename : String, io_name : String, texts : Array(String), tags : String, local : String) : String?
+  token = lexer.next_token?
+  return nil unless token
+
+  parts = [] of String
+  parts << local << " = ::Kurt::Views::DevText.dev_texts(" << quote(filename) << ", " << quote(tags) << ")\n"
+  index = 0
+  while true
+    if token.string?
+      token = lexer.next_token?
+      return nil unless token
+      # Every stretch of text, empty or not, so that the Nth one here is the
+      # Nth one views/template_parts finds in the file when the page renders.
+      parts << io_name << ".print(::Kurt::Views::DevText.dev_text(" << local << ", " << index.to_s << ", " << quote(texts[index]? || "") << "))\n"
+      index += 1
+    elsif token.output?
+      str_val = token.value
+      line_number = token.line_number
+      column_number = token.column_number
+      token = lexer.next_token?
+      return nil unless token
+      parts << "#<loc:push>" << io_name << ".output(("
+      append_loc(parts, filename, line_number, column_number)
+      parts << str_val << "\n))#<loc:pop>\n"
+    elsif token.control?
+      str_val = token.value
+      line_number = token.line_number
+      column_number = token.column_number
+      token = lexer.next_token?
+      return nil unless token
+      unless str_val.starts_with?('#')
+        parts << "#<loc:push>"
+        append_loc(parts, filename, line_number, column_number)
+        parts << str_val << "\n#<loc:pop>\n"
+      end
+    elsif token.eof?
+      break
+    end
+  end
+  parts.join("")
+end
+
+# *text* as an iyi string literal: quotes, backslashes and `#` escaped (so no
+# text can spell a location pragma or an interpolation), control characters
+# written out, the rest as itself.
+def quote(text : String) : String
+  out = String::Builder.new
+  out << "\""
+  text.each_char do |c|
+    if c == '"'
+      out << "\\\""
+    elsif c == '\\'
+      out << "\\\\"
+    elsif c == '#'
+      out << "\\#"
+    elsif c == '\n'
+      out << "\\n"
+    elsif c == '\r'
+      out << "\\r"
+    elsif c == '\t'
+      out << "\\t"
+    elsif c.ord < 32 || c.ord == 127
+      out << "\\u{" << c.ord.to_s(16) << "}"
+    else
+      out << c
+    end
+  end
+  out << "\""
+  out.to_s
+end
+
+def append_loc(parts : Array(String), filename : String, line_number : Int32, column_number : Int32) : Nil
+  parts << "#<loc:" << quote(filename) << "," << line_number.to_s << "," << column_number.to_s << ">"
+end
+
+# A local's name for the template at *path*: the same for every render of
+# one template, different for different ones, so a partial's text never
+# replaces the text of the template that renders it.
+def local_name(path : String) : String
+  "__kurt_text_" + digest(path) + "__"
+end
+
+args = Program.args
+raise "usage: dev_views CALLER TEMPLATE IO_NAME, not #{args.size} arguments" unless args.size == 3
+
+template = Eiy.locate(args[1], args[0])
+if declared = ENV["IYI_RUN_INPUTS"]?
+  File.write(declared, "#{template}\n")
+end
+source = File.read(template)
+lexer = Eiy::Lexer.new(source)
+pieces = template_parts(source)
+texts = pieces ? pieces.texts : [] of String
+tags = pieces ? digest(pieces.tags) : ""
+# A template that does not lex fails here as it would in iyi-web's.
+code = generate(lexer, template, args[2], texts, tags, local_name(template))
+raise "#{template}: #{lexer.error || "template refused"}" unless code && pieces
+print code
