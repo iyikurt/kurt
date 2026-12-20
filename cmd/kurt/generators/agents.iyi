@@ -39,6 +39,7 @@ pub def agents_md(app : String) : String
 
   - `kurt dev [-p PORT]`: run the server (http://localhost:3000). It watches app/, config/ and
     db/schema.json: a change is rebuilt and the server restarted, and open pages reload themselves.
+    A change to the text of views alone (not to their `<%= %>` and `<% %>` tags) needs no build.
     A change that does not build prints iyi's errors and leaves the last good server running.
   - `kurt generate scaffold Post title:string body:text user:references published:bool`
   - `kurt generate model Comment body:text post:references`

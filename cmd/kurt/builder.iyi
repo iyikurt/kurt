@@ -170,12 +170,15 @@ pub def emit(path : String, contents : String) : Nil
 end
 
 # Compiles the application into *output*. Returns false when it does not build,
-# with iyi's errors already printed.
-pub def compile(name : String, output : String) : Bool
+# with iyi's errors already printed. *dev* builds it for `kurt dev`: the views'
+# text is read from their files when a page renders (dev_views.iyi), so
+# an edit to the text alone needs no build.
+pub def compile(name : String, output : String, dev : Bool = false) : Bool
   entry = build_app(name)
   Dir.mkdir_p(File.dirname(output)) unless Dir.exists?(File.dirname(output))
   started = Time.utc.to_unix_ms
-  case result = Process.run("iyi", ["build", entry, "-o", output], capture: false)
+  flags = dev ? ["-D", "kurt_dev"] : [] of String
+  case result = Process.run("iyi", ["build", entry, "-o", output] + flags, capture: false)
   in ProcessResult
     if result.success?
       took = Time.utc.to_unix_ms - started

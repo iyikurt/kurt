@@ -1,0 +1,113 @@
+module test/views/template_parts_test
+
+import std/text
+import std/file
+import std/random::{Random}
+import std/eiy::{Eiy}
+import views/template_parts::*
+import views/dev_text::*
+
+# The text std/eiy's generator prints for *source*, stretch by stretch: what
+# iyi-web compiles in (its generator is std/eiy's but for `<%= %>`).
+def compiled_texts(source : String) : Array(String)
+  code = Eiy.process_string(source, "", "io")
+  found = [] of String
+  code.lines.each do |line|
+    next unless line.starts_with?("io.print(\"")
+    found << unquote(line[9, line.bytesize - 10])
+  end
+  found
+end
+
+# The text of the iyi string literal *literal*, as std/eiy writes them.
+def unquote(literal : String) : String
+  out = String::Builder.new
+  chars = literal[1, literal.bytesize - 2].chars
+  i = 0
+  while i < chars.size
+    c = chars[i]
+    if c == '\\'
+      i += 1
+      e = chars[i]
+      if e == 'n'
+        out << '\n'
+      elsif e == 'r'
+        out << '\r'
+      elsif e == 't'
+        out << '\t'
+      elsif e == 'x'
+        out << (chars[i + 1].to_s + chars[i + 2].to_s).to_i(16).chr
+        i += 2
+      else
+        out << e
+      end
+    else
+      out << c
+    end
+    i += 1
+  end
+  out.to_s
+end
+
+def parts(source : String) : TemplateParts
+  found = template_parts(source)
+  raise "does not lex: " + source if found.nil?
+  found
+end
+
+# the text is cut as the compiled template cuts it: trimming, comments, escapes, any language
+samples = [
+  "<h1><%= title %></h1>\n<p>Hi</p>\n",
+  "<ul>\n  <% items.each do |item| %>\n    <li><%= item %></li>\n  <% end %>\n</ul>\n",
+  "<ul>\n  <%- items.each do |item| -%>\n    <li><%= item %></li>\n  <%- end -%>\n</ul>\n",
+  "a <%# a note %> b\n<%# a note\n   on two lines %>\nc",
+  "<p>Şöyle: \"tırnak\" \\ ve # işareti\t</p><%= x %>",
+  "<%% raw %> stays <%= y -%>\nnext line",
+  "<%= a %><%= b %>",
+  "   <%- x = 1 %>after",
+  "text, then a tag on the same line <%- x = 1 -%>\n  rest",
+]
+samples.each do |source|
+  texts = parts(source).texts.reject { |text| text.empty? }
+  unless texts == compiled_texts(source)
+    puts "text differs from the compiled template's: " + source.inspect
+    assert false
+  end
+end
+
+# a change to the text keeps the tags; a change to a tag, a new tag or a comment does not
+page = parts("<h1><%= title %></h1>\n<p>Hello</p>")
+assert parts("<h1 class=\"big\"><%= title %></h1>\n\n<p>Merhaba</p>").tags == page.tags
+assert parts("<h1><%= title.upcase %></h1>\n<p>Hello</p>").tags != page.tags
+assert parts("<h1><%= title %></h1>\n<p><%= body %></p>").tags != page.tags
+assert parts("<h1><%= title %></h1>\n<%# note %><p>Hello</p>").tags != page.tags
+assert parts("<h1><%= title -%></h1>\n<p>Hello</p>").tags != page.tags
+
+# text where two tags touched has no place in the build: the tags differ, so it builds
+assert parts("<%= a %><%= b %>").tags != parts("<%= a %>x<%= b %>").tags
+assert parts("<%= a %>").tags != parts("<%= a %>\n").tags
+# text trimmed to nothing keeps its place
+assert parts("<p>\n  <%- a %>").tags == parts("<p>\n<%- a %>").tags
+assert parts("<p>\n  <%- a %>").texts.size == parts("<p>\n<%- a %>").texts.size
+
+# a tag that is never closed has no parts
+assert template_parts("<p><%= title </p>").nil?
+
+assert digest("abc") == digest("abc")
+assert digest("abc") != digest("abd")
+
+# a dev build's page: the file's text while its tags are the built ones, else the built text
+path = "/tmp/kurt-template-parts-test-" + Random::Secure.hex(4) + ".eiy"
+File.write(path, "<h1><%= title %></h1><p>New text</p>")
+built = digest(page.tags)
+texts = dev_texts(path, built)
+assert !texts.nil?
+assert dev_text(texts, 1, "</h1>\n<p>Hello</p>") == "</h1><p>New text</p>"
+assert dev_text(texts, 9, "built") == "built"
+File.write(path, "<h1><%= title %> <%= more %></h1>")
+assert dev_texts(path, built).nil?
+assert dev_text(dev_texts(path, built), 1, "</h1>\n<p>Hello</p>") == "</h1>\n<p>Hello</p>"
+File.write(path, "<h1><%= title </h1>")
+assert dev_texts(path, built).nil?
+File.delete(path)
+assert dev_texts(path, built).nil?

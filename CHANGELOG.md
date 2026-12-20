@@ -4,6 +4,16 @@ A change marked **Breaking** needs something from an application. To move one to
 a release, install that release's `kurt` and change the `require` line in the
 application's `iyi.mod` to its version.
 
+## Unreleased
+
+- `kurt dev` shows an edit to a view's text without a build: the page reads the
+  text of its views and layouts from their files as it renders, so a changed
+  heading, class or paragraph is there on the next load (well under a second,
+  where a build of an 87-model application took 13 s). An edit to a tag
+  (`<%= %>`, `<% %>`) builds as before, and until that build is done, or when
+  it fails, pages show the text of the last build. Mailer views, `kurt build`,
+  `kurt test` and `kurt export` compile the text in as before.
+
 ## 0.6.0 (2026-12-20)
 
 - **Security, Breaking:** sign-up and the account page ask only for the columns

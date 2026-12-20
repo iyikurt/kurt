@@ -7,6 +7,7 @@ import std/text
 # What the macros expand to names these.
 pub import web/iyi_web/templates
 pub import views/helpers
+pub import views/dev_text
 
 # Renders `app/views/<name>.eiy` inside `app/views/layouts/application.eiy`,
 # from an action in `app/controllers/`: `render "posts/index"`.
@@ -35,13 +36,13 @@ pub macro render(name, layout = "application", status = nil, collection = nil, a
                 {{ key.id }} = {{ value }}
               {% end %}
             {% end %}
-            __kurt_io << ::IyiWeb::Templates.render({{ name }}).to_s
+            __kurt_io << __kurt_template({{ name }}).to_s
           end
         end
         ::IyiWeb::Templates::SafeHTML.new(__kurt_html)
       end
     {% elsif locals.empty? %}
-      ::IyiWeb::Templates.render({{ name }})
+      __kurt_template({{ name }})
     {% else %}
       begin
         {% for key, value in locals %}
@@ -49,7 +50,7 @@ pub macro render(name, layout = "application", status = nil, collection = nil, a
             {{ key.id }} = {{ value }}
           {% end %}
         {% end %}
-        ::IyiWeb::Templates.render({{ name }})
+        __kurt_template({{ name }})
       end
     {% end %}
   {% else %}
@@ -58,9 +59,9 @@ pub macro render(name, layout = "application", status = nil, collection = nil, a
         self.status({{ status }})
       {% end %}
       {% if layout == false %}
-        ::IyiWeb::Templates.render({{ "../views/" + name + ".eiy" }})
+        __kurt_template({{ "../views/" + name + ".eiy" }})
       {% else %}
-        ::IyiWeb::Templates.render({{ "../views/" + name + ".eiy" }}, {{ "../views/layouts/" + layout + ".eiy" }})
+        __kurt_template({{ "../views/" + name + ".eiy" }}, {{ "../views/layouts/" + layout + ".eiy" }})
       {% end %}
     end
   {% end %}
@@ -75,9 +76,9 @@ pub macro render_file(view, layout = nil, status = nil)
       self.status({{ status }})
     {% end %}
     {% if layout %}
-      ::IyiWeb::Templates.render({{ view }}, {{ layout }})
+      __kurt_template({{ view }}, {{ layout }})
     {% else %}
-      ::IyiWeb::Templates.render({{ view }})
+      __kurt_template({{ view }})
     {% end %}
   end
 end
@@ -113,4 +114,34 @@ pub macro form_style(style)
   def form_style : String
     {{ style.id.stringify }}
   end
+end
+
+# The template at *filename*, inside *layout* when one is given, rendered
+# as iyi-web's `render` renders it. Under `kurt dev` (`-D kurt_dev`) the
+# template's text is read from its file when the page renders, not compiled
+# in (dev_views.iyi), so `kurt dev` needs no build when only text
+# changed; the code in the tags is compiled either way.
+pub macro __kurt_template(filename, layout = nil)
+  {% if flag?(:kurt_dev) %}
+    {% caller = @caller.first.filename || "" %}
+    {% in_template = caller != "" && !caller.ends_with?(".iyi") %}
+    {% if in_template %}::IyiWeb::Templates::Templates.markup({% end %}
+    {% if layout %}
+      ::IyiWeb::Templates::Templates.page do |__iyi_web_io__, __iyi_web_blocks__|
+        {{ run("../dev_views", caller, filename, "__iyi_web_io__") }}
+        ::IyiWeb::Templates::Templates.layout(__iyi_web_io__.to_html) do |content, __iyi_web_io__|
+          {{ run("../dev_views", caller, layout, "__iyi_web_io__") }}
+        end
+      end
+    {% else %}
+      ::IyiWeb::Templates::Templates.partial do |__iyi_web_io__|
+        {{ run("../dev_views", caller, filename, "__iyi_web_io__") }}
+      end
+    {% end %}
+    {% if in_template %}){% end %}
+  {% elsif layout %}
+    ::IyiWeb::Templates.render({{ filename }}, {{ layout }})
+  {% else %}
+    ::IyiWeb::Templates.render({{ filename }})
+  {% end %}
 end

@@ -1,0 +1,33 @@
+module test/cmd/kurt/commands/server_test
+
+import std/text
+import std/file
+import std/random::{Random}
+import views/template_parts::{template_parts}
+import cmd/kurt/commands/server::*
+
+# the views `render` reads have their text read as the page renders; a mailer's are compiled
+assert page_view?("app/views/posts/index.eiy")
+assert page_view?("app/views/posts/_form.eiy")
+assert page_view?("app/views/layouts/application.eiy")
+assert !page_view?("app/views/user_mailer/welcome.text.eiy")
+assert !page_view?("app/views/layouts/mailer.html.eiy")
+assert !page_view?("app/models/post.iyi")
+assert !page_view?("config/routes.iyi")
+
+# a change to text alone needs no build; a change to a tag, or to any other file, does
+path = "/tmp/kurt-server-test-" + Random::Secure.hex(4) + ".eiy"
+File.write(path, "<h1><%= title %></h1>")
+parts = template_parts(File.read(path))
+built = {} of String => String
+built[path] = parts.tags unless parts.nil?
+File.write(path, "<h1 class=\"big\"><%= title %>!</h1>")
+assert text_only?([path], built)
+assert !text_only?([path, "app/models/post.iyi"], built)
+assert !text_only?([] of String, built)
+File.write(path, "<h1><%= title.upcase %></h1>")
+assert !text_only?([path], built)
+File.write(path, "<h1><%= title </h1>")
+assert !text_only?([path], built)
+File.delete(path)
+assert !text_only?([path], built)

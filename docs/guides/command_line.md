@@ -47,5 +47,15 @@ a file changes:
 A change that does not build shows iyi's error, with the line of the file
 you wrote, and the last good server keeps running.
 
+A change to the text of views alone needs no build. Under `kurt dev` a page
+reads the text of its views, partials and layouts from their files as it
+renders; only the code in the tags is compiled. So when every changed file is
+a view whose `<%= %>` and `<% %>` tags are as they were (a new heading, a
+class, a paragraph), `kurt dev` restarts the server without building and the
+page shows the edit at once. An edit to a tag builds; until that build is
+done, or when it fails, pages show the text of the last build. A mailer's
+views (`welcome.text.eiy`, `welcome.html.eiy`) are compiled with their text
+and build on every change, as do `kurt build`, `kurt test` and `kurt export`.
+
 `public/` is served from disk, so changes there need no restart.
 `kurt dev --no-reload` runs without watching.
