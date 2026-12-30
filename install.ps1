@@ -24,8 +24,11 @@ $Dir = if ($env:KURT_DIR) { $env:KURT_DIR } else { Join-Path $env:LOCALAPPDATA '
 
 function Say([string] $Line) { Write-Host $Line }
 function Die([string] $Line) {
-    [Console]::Error.WriteLine("install.ps1: $Line")
-    exit 1
+    Write-Host "install.ps1: $Line" -ForegroundColor Red
+    if (-not [Console]::IsInputRedirected) {
+        Read-Host 'Press Enter to continue' | Out-Null
+    }
+    throw "install.ps1: $Line"
 }
 function Has([string] $Name) { [bool] (Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue) }
 
@@ -85,5 +88,11 @@ try {
 & powershell -NoProfile -ExecutionPolicy Bypass -File $windows install iyi
 if ($LASTEXITCODE -ne 0) { Die 'putting kurt on your PATH failed (see above)' }
 
-& (Join-Path $Dir 'bin\kurt.exe') version
-Say 'open a new terminal to use kurt'
+$kurtExe = Join-Path $Dir 'bin\kurt.exe'
+& $kurtExe version
+Set-Alias -Name kurt -Value $kurtExe -Scope Global -Force
+Say 'kurt is ready in this terminal through the kurt alias'
+Write-Host 'tip: start with "kurt new projectname"' -ForegroundColor Cyan
+if (-not [Console]::IsInputRedirected) {
+    Read-Host 'Press Enter to finish' | Out-Null
+}
