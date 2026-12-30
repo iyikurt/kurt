@@ -24,8 +24,11 @@ $Dir = if ($env:KURT_DIR) { $env:KURT_DIR } else { Join-Path $env:LOCALAPPDATA '
 
 function Say([string] $Line) { Write-Host $Line }
 function Die([string] $Line) {
-    [Console]::Error.WriteLine("install.ps1: $Line")
-    exit 1
+    Write-Host "install.ps1: $Line" -ForegroundColor Red
+    if (-not [Console]::IsInputRedirected) {
+        Read-Host 'Press Enter to continue' | Out-Null
+    }
+    throw "install.ps1: $Line"
 }
 function Has([string] $Name) { [bool] (Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue) }
 
