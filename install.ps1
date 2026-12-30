@@ -88,5 +88,11 @@ try {
 & powershell -NoProfile -ExecutionPolicy Bypass -File $windows install iyi
 if ($LASTEXITCODE -ne 0) { Die 'putting kurt on your PATH failed (see above)' }
 
-& (Join-Path $Dir 'bin\kurt.exe') version
-Say 'open a new terminal to use kurt'
+$kurtExe = Join-Path $Dir 'bin\kurt.exe'
+& $kurtExe version
+Set-Alias -Name kurt -Value $kurtExe -Scope Global -Force
+Say 'kurt is ready in this terminal through the kurt alias'
+Write-Host 'tip: start with "kurt new projectname"' -ForegroundColor Cyan
+if (-not [Console]::IsInputRedirected) {
+    Read-Host 'Press Enter to finish' | Out-Null
+}
